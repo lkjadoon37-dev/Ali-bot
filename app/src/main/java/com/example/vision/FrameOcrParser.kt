@@ -8,10 +8,10 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class OcrTextElement(
   val text: String,
@@ -83,7 +83,11 @@ class FrameOcrParser {
     var detectedPair: String? = null
     var isOtc = false
 
-    val pairRegex = Regex("""([A-Z]{3,5}\s*[/\-]\s*[A-Z]{3,5})(?:\s*\(?\s*OTC\s*\)?)?""", RegexOption.IGNORE_CASE)
+    val pairRegex =
+      Regex(
+        """([A-Z]{3,5}\s*[/\-]\s*[A-Z]{3,5})(?:\s*\(?\s*OTC\s*\)?)?""",
+        RegexOption.IGNORE_CASE,
+      )
     val otcTokenRegex = Regex("""\bOTC\b""", RegexOption.IGNORE_CASE)
 
     for (element in elements) {
@@ -98,7 +102,6 @@ class FrameOcrParser {
       }
     }
 
-    // Secondary pass: check if OTC appears near top bar even if split from pair name
     if (detectedPair != null && !isOtc) {
       isOtc =
         elements.any { el ->
@@ -135,6 +138,7 @@ class FrameOcrParser {
     // 3. Detect right-axis price scale & current price
     val priceRegex = Regex("""\b\d{1,6}\.\d{2,5}\b""")
     val rawScalePoints = mutableListOf<PriceScalePoint>()
+    val rightAxisPrices = mutableListOf<Pair<Double, Rect?>>()
     val allNumericPrices = mutableListOf<Pair<Double, Rect?>>()
 
     for (el in elements) {
@@ -145,10 +149,14 @@ class FrameOcrParser {
         if (value <= 0.0) continue
         allNumericPrices.add(value to box)
 
-        val isRightAxis =
-          box == null || box.centerX() >= imageWidth * 0.68f
+        val isRightAxis = box == null || box.centerX() >= imageWidth * 0.65f
         val isChartVerticalBand =
-          box == null || (box.centerY() in (imageHeight * 0.10f).toInt()..(imageHeight * 0.88f).toInt())
+          box == null ||
+            (box.centerY() in (imageHeight * 0.10f).toInt()..(imageHeight * 0.88f).toInt())
+
+        if (isRightAxis) {
+          rightAxisPrices.add(value to box)
+        }
 
         if (isRightAxis && isChartVerticalBand) {
           val y = box?.centerY()?.toFloat() ?: (imageHeight * 0.5f)
@@ -157,26 +165,45 @@ class FrameOcrParser {
       }
     }
 
-    // Deduplicate & filter monotonically decreasing price-vs-Y ticks (higher Y = lower price on screen)
     val sortedTicks = rawScalePoints.sortedBy { it.yPixel }.distinctBy { it.price }
-    val validScaleTicks = filterMonotonicScale(sortedTicks)
+    val validScaleTicks = filterMonotonicScale(sortedTicks, lastKnownPrice)
 
-    // Current price: look for a right-axis price or largest prominent price label, falling back to scale midpoint
+    val referencePrice =
+      validScaleTicks.takeIf { it.isNotEmpty() }?.let { ticks ->
+        ticks[ticks.size / 2].price
+      } ?: lastKnownPrice
+
     val currentPrice: Double? =
       when {
-        validScaleTicks.size >= 2 -> {
-          // Prefer a duplicate/highlighted price badge if present in allNumericPrices
-          val grouped = allNumericPrices.groupingBy { it.first }.eachCount()
-          val repeated = grouped.entries.firstOrNull { it.value >= 2 }?.key
-          repeated ?: validScaleTicks[validScaleTicks.size / 2].price
+        rightAxisPrices.isNotEmpty() -> {
+          val filteredRight =
+            if (referencePrice != null) {
+              rightAxisPrices.filter { abs(it.first - referencePrice) <= referencePrice * 0.12 }
+            } else {
+              rightAxisPrices
+            }
+          val pool = filteredRight.ifEmpty { rightAxisPrices }
+          val grouped = pool.groupingBy { it.first }.eachCount()
+          grouped.entries.firstOrNull { it.value >= 2 }?.key
+            ?: validScaleTicks.minByOrNull { abs(it.price - (referencePrice ?: it.price)) }?.price
+            ?: pool.first().first
         }
-        allNumericPrices.isNotEmpty() -> allNumericPrices.first().first
+        validScaleTicks.isNotEmpty() -> validScaleTicks[validScaleTicks.size / 2].price
+        allNumericPrices.isNotEmpty() -> {
+          val filteredAny =
+            if (referencePrice != null) {
+              allNumericPrices.filter { abs(it.first - referencePrice) <= referencePrice * 0.12 }
+            } else {
+              allNumericPrices
+            }
+          filteredAny.firstOrNull()?.first ?: lastKnownPrice
+        }
         else -> lastKnownPrice
       }
 
-    val usedFallback = detectedPair == null || validScaleTicks.size < 2 || currentPrice == null
+    val usedFallback =
+      detectedPair == null || validScaleTicks.size < 2 || currentPrice == null
 
-    // Compute clarity score (0.0 .. 1.0)
     var clarity = 0.0
     if (detectedPair != null) clarity += 0.35
     if (currentPrice != null) clarity += 0.25
@@ -198,11 +225,15 @@ class FrameOcrParser {
     )
   }
 
-  private fun filterMonotonicScale(ticks: List<PriceScalePoint>): List<PriceScalePoint> {
+  private fun filterMonotonicScale(
+    ticks: List<PriceScalePoint>,
+    lastKnownPrice: Double?,
+  ): List<PriceScalePoint> {
     if (ticks.size <= 1) return ticks
-    val median = ticks.map { it.price }.sorted()[ticks.size / 2]
-    // Keep numbers within +-15% of median to reject stray unrelated numbers (like payout 87% or timer)
-    val bandFiltered = ticks.filter { abs(it.price - median) <= median * 0.15 }
+    val anchor =
+      lastKnownPrice ?: ticks.map { it.price }.sorted()[ticks.size / 2]
+    val bandFiltered =
+      ticks.filter { abs(it.price - anchor) <= anchor * 0.12 }
     if (bandFiltered.size <= 1) return bandFiltered
 
     val monotonic = mutableListOf<PriceScalePoint>()
