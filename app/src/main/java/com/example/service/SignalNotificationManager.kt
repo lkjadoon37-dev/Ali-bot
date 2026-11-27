@@ -14,9 +14,11 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.AnalyzerSettings
+import com.example.model.PriceZone
 import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 data class NotificationDispatchResult(
   val notificationSent: Boolean,
@@ -30,13 +32,15 @@ class SignalNotificationManager(private val context: Context) {
     const val CHANNEL_TRADE_ALERTS = "trade_signal_channel"
     const val SERVICE_NOTIFICATION_ID = 1001
     private const val SIGNAL_NOTIFICATION_BASE_ID = 2000
+    private const val REJECTION_NOTIFICATION_BASE_ID = 3000
+    private const val REJECTION_COOLDOWN_MS = 25_000L
   }
 
   private val notificationManager =
     context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-  // Tracks last alert timestamp per (pair + direction) and global anti-spam timestamp
   private val lastKeyAlertTime = ConcurrentHashMap<String, Long>()
+  private val lastRejectionZoneAlertTime = ConcurrentHashMap<String, Long>()
   @Volatile private var lastGlobalAlertTimeMs: Long = 0L
 
   init {
@@ -124,23 +128,115 @@ class SignalNotificationManager(private val context: Context) {
     settings: AnalyzerSettings,
     nowMs: Long = System.currentTimeMillis(),
   ): NotificationDispatchResult {
-    // Only notify on actionable >70% CALL or PUT signals
-    if (result.signal == SignalAction.WAIT || result.confidencePercent <= result.thresholdPercent) {
-      return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
-    }
-
     if (!settings.notificationsEnabled) {
       return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
     }
 
-    val cooldownMs = settings.alertCooldownSeconds * 1000L
-    val signalKey = "${result.pairName}_${result.signal.name}"
-    val lastKeyTime = lastKeyAlertTime[signalKey] ?: 0L
+    val effectiveThreshold = minOf(result.thresholdPercent, 65)
+    val isActionableSignal =
+      result.signal != SignalAction.WAIT && result.confidencePercent >= effectiveThreshold
 
-    // Anti-spam check: enforce per-pair-direction cooldown AND a 15-second global burst guard
-    val keyInCooldown = (nowMs - lastKeyTime) < cooldownMs
-    val globalInCooldown = (nowMs - lastGlobalAlertTimeMs) < minOf(cooldownMs, 15_000L)
-    if (keyInCooldown || globalInCooldown) {
+    if (isActionableSignal) {
+      val cooldownMs = settings.alertCooldownSeconds * 1000L
+      val signalKey = "${result.pairName}_${result.signal.name}"
+      val lastKeyTime = lastKeyAlertTime[signalKey] ?: 0L
+
+      val keyInCooldown = (nowMs - lastKeyTime) < cooldownMs
+      val globalInCooldown = (nowMs - lastGlobalAlertTimeMs) < minOf(cooldownMs, 15_000L)
+      if (keyInCooldown || globalInCooldown) {
+        return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = true)
+      }
+
+      if (!hasNotificationPermission()) {
+        return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
+      }
+
+      lastKeyAlertTime[signalKey] = nowMs
+      lastGlobalAlertTimeMs = nowMs
+
+      val openIntent =
+        Intent(context, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+      val openPending =
+        PendingIntent.getActivity(
+          context,
+          10,
+          openIntent,
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+      val decimals = if (result.currentPrice > 50.0) 3 else 5
+      val priceFormatted = String.format("%.${decimals}f", result.currentPrice)
+      val supText =
+        result.srSummary.immediateSupport?.let { String.format("%.${decimals}f", it.price) } ?: "—"
+      val resText =
+        result.srSummary.immediateResistance?.let { String.format("%.${decimals}f", it.price) } ?: "—"
+
+      val title = "${result.signal.label} • ${result.pairName} (${result.confidencePercent}%)"
+      val body =
+        "Price $priceFormatted | ${result.trend.label} | S: $supText • R: $resText | ${result.pattern.displayName}"
+
+      val notification =
+        NotificationCompat.Builder(context, CHANNEL_TRADE_ALERTS)
+          .setSmallIcon(R.drawable.ic_launcher_foreground)
+          .setContentTitle(title)
+          .setContentText(body)
+          .setStyle(NotificationCompat.BigTextStyle().bigText("$body\n${result.decisionSummary}"))
+          .setPriority(NotificationCompat.PRIORITY_HIGH)
+          .setAutoCancel(true)
+          .setContentIntent(openPending)
+          .build()
+
+      val notifId = SIGNAL_NOTIFICATION_BASE_ID + (signalKey.hashCode() and 0x7FFF) % 500
+      notificationManager.notify(notifId, notification)
+
+      return NotificationDispatchResult(notificationSent = true, suppressedByCooldown = false)
+    }
+
+    // Check if price is approaching/touching a rejection zone even if WAIT signal is active
+    val rejectionZone = findRejectionLevelNearPrice(result)
+    if (rejectionZone != null) {
+      return maybeNotifyRejectionLevel(result, rejectionZone, nowMs)
+    }
+
+    return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
+  }
+
+  private fun findRejectionLevelNearPrice(result: SignalAnalysisResult): PriceZone? {
+    val candidates =
+      listOfNotNull(
+        result.srSummary.immediateSupport,
+        result.srSummary.strongSupport,
+        result.srSummary.immediateResistance,
+        result.srSummary.strongResistance,
+      ) + result.srSummary.allZones
+
+    if (candidates.isEmpty() || result.currentPrice <= 0.0) return null
+
+    val atrThreshold =
+      if (result.indicators.atr > 0.0) {
+        (result.indicators.atr * 0.90).coerceAtLeast(abs(result.currentPrice) * 0.00035)
+      } else {
+        abs(result.currentPrice) * 0.00045
+      }
+
+    return candidates
+      .filter { abs(result.currentPrice - it.price) <= atrThreshold }
+      .minByOrNull { abs(result.currentPrice - it.price) }
+  }
+
+  private fun maybeNotifyRejectionLevel(
+    result: SignalAnalysisResult,
+    zone: PriceZone,
+    nowMs: Long,
+  ): NotificationDispatchResult {
+    val decimals = if (result.currentPrice > 50.0) 3 else 5
+    val zoneFormatted = String.format("%.${decimals}f", zone.price)
+    val zoneKey = "${result.pairName}_${zone.type.name}_${zoneFormatted}"
+    val lastZoneTime = lastRejectionZoneAlertTime[zoneKey] ?: 0L
+
+    if ((nowMs - lastZoneTime) < REJECTION_COOLDOWN_MS || (nowMs - lastGlobalAlertTimeMs) < 10_000L) {
       return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = true)
     }
 
@@ -148,7 +244,7 @@ class SignalNotificationManager(private val context: Context) {
       return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
     }
 
-    lastKeyAlertTime[signalKey] = nowMs
+    lastRejectionZoneAlertTime[zoneKey] = nowMs
     lastGlobalAlertTimeMs = nowMs
 
     val openIntent =
@@ -158,34 +254,28 @@ class SignalNotificationManager(private val context: Context) {
     val openPending =
       PendingIntent.getActivity(
         context,
-        10,
+        20,
         openIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
-    val decimals = if (result.currentPrice > 50.0) 3 else 5
     val priceFormatted = String.format("%.${decimals}f", result.currentPrice)
-    val supText =
-      result.srSummary.immediateSupport?.let { String.format("%.${decimals}f", it.price) } ?: "—"
-    val resText =
-      result.srSummary.immediateResistance?.let { String.format("%.${decimals}f", it.price) } ?: "—"
-
-    val title = "${result.signal.label} • ${result.pairName} (${result.confidencePercent}%)"
+    val title = "Rejection Zone • ${result.pairName} @ $zoneFormatted"
     val body =
-      "Price $priceFormatted | ${result.trend.label} | S: $supText • R: $resText | ${result.pattern.displayName}"
+      "Near ${zone.strength.label} ${zone.type.name} ($zoneFormatted) | Price $priceFormatted | Watch wick reaction"
 
     val notification =
       NotificationCompat.Builder(context, CHANNEL_TRADE_ALERTS)
         .setSmallIcon(R.drawable.ic_launcher_foreground)
         .setContentTitle(title)
         .setContentText(body)
-        .setStyle(NotificationCompat.BigTextStyle().bigText("$body\n${result.decisionSummary}"))
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setAutoCancel(true)
         .setContentIntent(openPending)
         .build()
 
-    val notifId = SIGNAL_NOTIFICATION_BASE_ID + (signalKey.hashCode() and 0x7FFF) % 500
+    val notifId = REJECTION_NOTIFICATION_BASE_ID + (zoneKey.hashCode() and 0x7FFF) % 500
     notificationManager.notify(notifId, notification)
 
     return NotificationDispatchResult(notificationSent = true, suppressedByCooldown = false)
