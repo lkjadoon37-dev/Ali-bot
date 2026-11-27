@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">QuotexM1Analyzer</string>
+    <string name="nav_monitor">Monitor</string>
+    <string name="nav_frame_lab">Frame Lab</string>
+    <string name="nav_signals">Signals</string>
+    <string name="nav_setup">Setup</string>
+    <string name="channel_scan_name">Screen Scan Service</string>
+    <string name="channel_scan_desc">Persistent notification while live screen scanning is active</string>
+    <string name="channel_alerts_name">Trade Signal Alerts</string>
+    <string name="channel_alerts_desc">Alerts when a CALL or PUT setup exceeds 70% confirmation</string>
+    <string name="notif_scanning_title">Quotex M1 Live Scanner Active</string>
+    <string name="notif_scanning_text">Monitoring chart frames, S/R levels, and EMA/BB confirmation</string>
+    <string name="action_stop_scan">Stop Scan</string>
+    <string name="action_toggle_hud">Toggle HUD</string>
+</resources>
