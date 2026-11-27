@@ -8,6 +8,13 @@ import com.example.model.TrendDirection
 import com.example.model.WickRejection
 import kotlin.math.abs
 
+data class BuyerSellerPowerAssessment(
+  val buyerPowerPercent: Int,
+  val sellerPowerPercent: Int,
+  val isLateWindowActive: Boolean,
+  val summary: String,
+)
+
 object PriceActionAnalyzer {
 
   fun detectPattern(candles: List<Candle>): CandlestickPattern {
@@ -144,6 +151,90 @@ object PriceActionAnalyzer {
       nearResistanceZone = nearResistance,
       statusSummary = status,
     )
+  }
+
+  /**
+   * Evaluates Buyer vs Seller reaction power on the active/recent candle.
+   * When [lateWindowToggleEnabled] is true and OCR countdown is within 5..20 seconds,
+   * applies extra weight to late-candle closing/rejection pressure for the next candle.
+   */
+  fun assessBuyerSellerPower(
+    candles: List<Candle>,
+    wickRejection: WickRejection,
+    countdownText: String?,
+    lateWindowToggleEnabled: Boolean,
+  ): BuyerSellerPowerAssessment {
+    if (candles.isEmpty()) {
+      return BuyerSellerPowerAssessment(
+        buyerPowerPercent = 50,
+        sellerPowerPercent = 50,
+        isLateWindowActive = false,
+        summary = "Neutral buyer/seller balance",
+      )
+    }
+
+    val secondsRemaining = parseCountdownSeconds(countdownText)
+    val inLateWindow =
+      lateWindowToggleEnabled &&
+        secondsRemaining != null &&
+        secondsRemaining in 5..20
+
+    val cur = candles.last()
+    val weightMultiplier = if (inLateWindow) 1.45 else 1.0
+
+    var buyerScore = 50.0
+    var sellerScore = 50.0
+
+    if (cur.isBullish) {
+      buyerScore += (cur.bodyRatio * 22.0 + cur.lowerWickRatio * 14.0) * weightMultiplier
+      sellerScore += (cur.upperWickRatio * 16.0) * weightMultiplier
+    } else {
+      sellerScore += (cur.bodyRatio * 22.0 + cur.upperWickRatio * 14.0) * weightMultiplier
+      buyerScore += (cur.lowerWickRatio * 16.0) * weightMultiplier
+    }
+
+    if (wickRejection.hasBullishLowerWick) {
+      buyerScore += 12.0 * weightMultiplier
+    }
+    if (wickRejection.hasBearishUpperWick) {
+      sellerScore += 12.0 * weightMultiplier
+    }
+
+    val total = (buyerScore + sellerScore).coerceAtLeast(1.0)
+    val buyerPct = ((buyerScore / total) * 100.0).toInt().coerceIn(5, 95)
+    val sellerPct = 100 - buyerPct
+
+    val windowTag =
+      if (inLateWindow) " [20s–5s Window @ ${secondsRemaining}s]"
+      else ""
+
+    val summary =
+      if (buyerPct >= sellerPct) {
+        "Buyers leading ($buyerPct% vs $sellerPct%)$windowTag"
+      } else {
+        "Sellers leading ($sellerPct% vs $buyerPct%)$windowTag"
+      }
+
+    return BuyerSellerPowerAssessment(
+      buyerPowerPercent = buyerPct,
+      sellerPowerPercent = sellerPct,
+      isLateWindowActive = inLateWindow,
+      summary = summary,
+    )
+  }
+
+  private fun parseCountdownSeconds(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    val cleaned = raw.trim()
+    if (cleaned.contains(":")) {
+      val parts = cleaned.split(":")
+      if (parts.size == 2) {
+        val mins = parts[0].filter { it.isDigit() }.toIntOrNull() ?: 0
+        val secs = parts[1].filter { it.isDigit() }.toIntOrNull() ?: return null
+        return mins * 60 + secs
+      }
+    }
+    return cleaned.filter { it.isDigit() }.toIntOrNull()
   }
 
   fun detectTrend(
