@@ -57,10 +57,12 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.example.analysis.PriceActionAnalyzer
 import com.example.data.AnalyzerStateHolder
 import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
 import com.example.model.TrendDirection
+import com.example.model.WickRejection
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.PlusJakartaSansFontFamily
 import com.example.ui.theme.SpaceGroteskFontFamily
@@ -218,6 +220,7 @@ private fun FloatingHudContent(
   val settings by AnalyzerStateHolder.settings.collectAsState()
   val scanStatus by AnalyzerStateHolder.scanStatus.collectAsState()
   var expanded by remember(settings.hudCompactMode) { mutableStateOf(!settings.hudCompactMode) }
+  val lateWindowEnabled = settings.lateWindow20sTo5sEnabled
 
   val bg = Color(0xEC0C111C)
   val border = Color(0xFF28354C)
@@ -230,7 +233,7 @@ private fun FloatingHudContent(
 
   Column(
     modifier =
-      Modifier.widthIn(min = 248.dp, max = 304.dp)
+      Modifier.widthIn(min = 248.dp, max = 308.dp)
         .clip(RoundedCornerShape(16.dp))
         .background(bg)
         .border(1.2.dp, signalColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
@@ -269,6 +272,29 @@ private fun FloatingHudContent(
       }
 
       Row(verticalAlignment = Alignment.CenterVertically) {
+        // Dedicated 20s-5s Buyer/Seller tab pill
+        val pillColor = if (lateWindowEnabled) Color(0xFF38BDF8) else Color(0xFF7D8FA8)
+        Box(
+          modifier =
+            Modifier.clip(RoundedCornerShape(6.dp))
+              .background(pillColor.copy(alpha = if (lateWindowEnabled) 0.22f else 0.10f))
+              .border(1.dp, pillColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+              .clickable {
+                AnalyzerStateHolder.updateSettings {
+                  it.copy(lateWindow20sTo5sEnabled = !it.lateWindow20sTo5sEnabled)
+                }
+              }
+              .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+          Text(
+            text = if (lateWindowEnabled) "20s-5s ON" else "20s-5s",
+            color = pillColor,
+            fontFamily = JetBrainsMonoFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 9.sp,
+          )
+        }
+        Spacer(Modifier.width(6.dp))
         Icon(
           imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
           contentDescription = "Toggle HUD details",
@@ -354,6 +380,42 @@ private fun FloatingHudContent(
           },
         valueColor = Color(0xFFD5DFEE),
       )
+
+      if (lateWindowEnabled) {
+        val power =
+          latestResult?.let { res ->
+            PriceActionAnalyzer.assessBuyerSellerPower(
+              candles = res.candles,
+              wickRejection =
+                res.wickRejection
+                  ?: WickRejection(
+                    hasBullishLowerWick = false,
+                    hasBearishUpperWick = false,
+                    lowerWickRatio = 0.0,
+                    upperWickRatio = 0.0,
+                    nearSupportZone = null,
+                    nearResistanceZone = null,
+                    statusSummary = "",
+                  ),
+              countdownText = res.candleCountdown,
+              lateWindowToggleEnabled = true,
+            )
+          }
+        val powerText =
+          power?.let {
+            if (it.isLateWindowActive) {
+              "B ${it.buyerPercent}% / S ${it.sellerPercent}% (20s-5s)"
+            } else {
+              "B ${it.buyerPercent}% / S ${it.sellerPercent}% (Armed)"
+            }
+          } ?: "Armed (20s-5s)"
+
+        HudRow(
+          label = "20s-5s Tab",
+          value = powerText,
+          valueColor = if (power?.isLateWindowActive == true) Color(0xFF38BDF8) else Color(0xFFA9B7CC),
+        )
+      }
 
       val dec = if ((latestResult?.currentPrice ?: 0.0) > 50.0) 3 else 5
       val immRes =
