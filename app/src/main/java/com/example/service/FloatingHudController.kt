@@ -59,6 +59,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.analysis.PriceActionAnalyzer
 import com.example.data.AnalyzerStateHolder
+import com.example.model.AnalyzerSettings
 import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
 import com.example.model.TrendDirection
@@ -280,8 +281,8 @@ private fun FloatingHudContent(
               .background(pillColor.copy(alpha = if (lateWindowEnabled) 0.22f else 0.10f))
               .border(1.dp, pillColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
               .clickable {
-                AnalyzerStateHolder.updateSettings {
-                  it.copy(lateWindow20sTo5sEnabled = !it.lateWindow20sTo5sEnabled)
+                AnalyzerStateHolder.updateSettings { current: AnalyzerSettings ->
+                  current.copy(lateWindow20sTo5sEnabled = !current.lateWindow20sTo5sEnabled)
                 }
               }
               .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -404,9 +405,9 @@ private fun FloatingHudContent(
         val powerText =
           power?.let {
             if (it.isLateWindowActive) {
-              "B ${it.buyerPercent}% / S ${it.sellerPercent}% (20s-5s)"
+              "B ${it.buyerPowerPercent}% / S ${it.sellerPowerPercent}% (20s-5s)"
             } else {
-              "B ${it.buyerPercent}% / S ${it.sellerPercent}% (Armed)"
+              "B ${it.buyerPowerPercent}% / S ${it.sellerPowerPercent}% (Armed)"
             }
           } ?: "Armed (20s-5s)"
 
