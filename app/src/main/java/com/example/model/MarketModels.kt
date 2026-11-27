@@ -44,17 +44,17 @@ enum class SampleScenarioType(
 ) {
   BULLISH_SUPPORT_BOUNCE(
     title = "Bullish Support Bounce",
-    subtitle = "Strong CALL (>70%): EMA 9/21 cross + lower wick at Strong Support + volume surge",
+    subtitle = "Strong CALL (>=65%): EMA 9/21 cross + lower wick at Strong Support + volume surge",
     pair = "EUR/USD (OTC)",
   ),
   BEARISH_RESISTANCE_REJECT(
     title = "Bearish Resistance Rejection",
-    subtitle = "Strong PUT (>70%): Upper wick pin bar at Strong Resistance + BB mid breakdown",
+    subtitle = "Strong PUT (>=65%): Upper wick pin bar at Strong Resistance + BB mid breakdown",
     pair = "GBP/JPY (OTC)",
   ),
   CHOPPY_SIDEWAYS_WAIT(
     title = "Choppy Consolidation",
-    subtitle = "WAIT rule (<=70%): Tight BB squeeze, flat EMAs, alternating dojis",
+    subtitle = "WAIT rule (<65%): Tight BB squeeze, flat EMAs, alternating dojis",
     pair = "USD/BRL (OTC)",
   ),
   OCR_MISSING_LABELS_FALLBACK(
@@ -98,6 +98,13 @@ data class WickRejection(
   val nearSupportZone: PriceZone?,
   val nearResistanceZone: PriceZone?,
   val statusSummary: String,
+)
+
+data class BuyerSellerPower(
+  val buyerPercent: Int = 50,
+  val sellerPercent: Int = 50,
+  val lateWindowActive: Boolean = false,
+  val summary: String = "Balanced buyer/seller power",
 )
 
 enum class CandlestickPattern(val displayName: String, val bias: TrendDirection) {
@@ -183,7 +190,7 @@ data class SignalAnalysisResult(
   val trend: TrendDirection,
   val signal: SignalAction,
   val confidencePercent: Int,
-  val thresholdPercent: Int = 70,
+  val thresholdPercent: Int = 65,
   val pattern: CandlestickPattern,
   val wickRejection: WickRejection,
   val indicators: IndicatorSnapshot,
@@ -193,6 +200,7 @@ data class SignalAnalysisResult(
   val decisionSummary: String,
   val ocrClarityScore: Double,
   val previewBitmap: Bitmap? = null,
+  val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
 )
 
 data class SignalLogEntry(
@@ -216,6 +224,7 @@ data class AnalyzerSettings(
   val hudEnabled: Boolean = true,
   val notificationsEnabled: Boolean = true,
   val themePreference: ThemePreference = ThemePreference.DARK,
+  val lateWindow20sTo5sEnabled: Boolean = false,
 )
 
 data class ScanStatus(
