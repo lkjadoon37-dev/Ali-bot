@@ -12,11 +12,11 @@ import kotlin.math.abs
 
 object SignalConfirmationEngine {
 
-  private const val THRESHOLD_PERCENT = 70
+  private const val THRESHOLD_PERCENT = 65
 
   /**
-   * Evaluates technical criteria and enforces the strict >70% rule.
-   * Any score <= 70%, choppy consolidation, low OCR clarity, or conflicting setup outputs WAIT.
+   * Evaluates technical criteria and enforces the >=65% confirmation rule.
+   * Scores below 65%, choppy consolidation, low OCR clarity, or conflicting setups output WAIT.
    */
   fun evaluate(
     candles: List<Candle>,
@@ -91,13 +91,15 @@ object SignalConfirmationEngine {
       prevCandle.close <= indicators.bbMiddleSeries.getOrElse(candles.lastIndex - 1) { bb.middle } &&
         lastCandle.close > bb.middle
     val holdingAboveMid = lastCandle.close > bb.middle && bb.percentB in 0.48..0.88
-    val bouncedLowerBand = lastCandle.low <= bb.lower * 1.0005 && lastCandle.close > bb.lower && lastCandle.isBullish
+    val bouncedLowerBand =
+      lastCandle.low <= bb.lower * 1.0005 && lastCandle.close > bb.lower && lastCandle.isBullish
 
     val brokeMidDown =
       prevCandle.close >= indicators.bbMiddleSeries.getOrElse(candles.lastIndex - 1) { bb.middle } &&
         lastCandle.close < bb.middle
     val holdingBelowMid = lastCandle.close < bb.middle && bb.percentB in 0.12..0.52
-    val rejectedUpperBand = lastCandle.high >= bb.upper * 0.9995 && lastCandle.close < bb.upper && !lastCandle.isBullish
+    val rejectedUpperBand =
+      lastCandle.high >= bb.upper * 0.9995 && lastCandle.close < bb.upper && !lastCandle.isBullish
 
     val bbScoreBull =
       when {
@@ -118,13 +120,15 @@ object SignalConfirmationEngine {
     val srScoreBull =
       when {
         wickRejection.hasBullishLowerWick && wickRejection.nearSupportZone != null -> 20
-        wickRejection.nearSupportZone != null && lastCandle.isBullish -> 10
+        wickRejection.nearSupportZone != null && lastCandle.isBullish -> 12
+        wickRejection.nearSupportZone != null -> 8
         else -> 0
       }
     val srScoreBear =
       when {
         wickRejection.hasBearishUpperWick && wickRejection.nearResistanceZone != null -> 20
-        wickRejection.nearResistanceZone != null && !lastCandle.isBullish -> 10
+        wickRejection.nearResistanceZone != null && !lastCandle.isBullish -> 12
+        wickRejection.nearResistanceZone != null -> 8
         else -> 0
       }
 
@@ -165,35 +169,43 @@ object SignalConfirmationEngine {
       trendScoreBear + emaScoreBear + bbScoreBear + srScoreBear + patternScoreBear +
         (if (!lastCandle.isBullish) volumeScore else 0) + ocrPoints
 
-    // Determine dominant candidate direction
     val isBullCandidate = bullTotalRaw >= bearTotalRaw
     val dominantRaw = if (isBullCandidate) bullTotalRaw else bearTotalRaw
     val opposingRaw = if (isBullCandidate) bearTotalRaw else bullTotalRaw
 
-    // Choppiness / conflict / poor OCR safety veto
     val isChoppyOrDoji =
       trend == TrendDirection.SIDEWAYS &&
         pattern == CandlestickPattern.DOJI_INDECISION
     val isSqueezeChop =
-      bb.bandwidthRatio < 0.00055 && abs(indicators.currentEma9 - indicators.currentEma21) < indicators.atr * 0.15
-    val hasDirectionConflict = opposingRaw >= 38 && abs(bullTotalRaw - bearTotalRaw) < 25
+      bb.bandwidthRatio < 0.00055 &&
+        abs(indicators.currentEma9 - indicators.currentEma21) < indicators.atr * 0.15
+    val hasDirectionConflict = opposingRaw >= 40 && abs(bullTotalRaw - bearTotalRaw) < 22
 
     val cappedConfidence =
       when {
-        !ocrClear -> minOf(dominantRaw, 62)
+        !ocrClear -> minOf(dominantRaw, 60)
         isChoppyOrDoji || isSqueezeChop -> minOf(dominantRaw, 58)
-        hasDirectionConflict -> minOf(dominantRaw, 64)
-        trend == TrendDirection.SIDEWAYS -> minOf(dominantRaw, 68)
+        hasDirectionConflict -> minOf(dominantRaw, 62)
         else -> dominantRaw.coerceIn(0, 100)
       }
 
     val finalSignal =
       when {
-        cappedConfidence <= THRESHOLD_PERCENT -> SignalAction.WAIT
-        isBullCandidate && trendBullish && emaScoreBull >= 14 -> SignalAction.CALL
-        !isBullCandidate && trendBearish && emaScoreBear >= 14 -> SignalAction.PUT
+        cappedConfidence < THRESHOLD_PERCENT -> SignalAction.WAIT
+        isBullCandidate && (trendBullish || srScoreBull >= 12) && emaScoreBull >= 9 ->
+          SignalAction.CALL
+        !isBullCandidate && (trendBearish || srScoreBear >= 12) && emaScoreBear >= 9 ->
+          SignalAction.PUT
         else -> SignalAction.WAIT
       }
+
+    val rejectionZone =
+      wickRejection.nearResistanceZone ?: wickRejection.nearSupportZone
+    val rejectionTag =
+      rejectionZone?.let {
+        val decimals = if (currentPrice > 50.0) 3 else 5
+        " | Rejection Zone: ${it.type.name} @ ${String.format("%.${decimals}f", it.price)}"
+      } ?: ""
 
     val criteriaList =
       buildCriteriaList(
@@ -212,7 +224,15 @@ object SignalConfirmationEngine {
         pattern = pattern,
         patternScore = if (isBullCandidate) patternScoreBull else patternScoreBear,
         volumeRatio = indicators.volumeRatio,
-        volumeScore = if ((isBullCandidate && lastCandle.isBullish) || (!isBullCandidate && !lastCandle.isBullish)) volumeScore else 0,
+        volumeScore =
+          if (
+            (isBullCandidate && lastCandle.isBullish) ||
+              (!isBullCandidate && !lastCandle.isBullish)
+          ) {
+            volumeScore
+          } else {
+            0
+          },
         volumeConfirmed = volumeConfirmed,
         ocrClarity = ocrReading.ocrClarityScore,
         ocrPoints = ocrPoints,
@@ -221,19 +241,19 @@ object SignalConfirmationEngine {
     val summaryText =
       when (finalSignal) {
         SignalAction.CALL ->
-          "CALL confirmed at $cappedConfidence% (>70%): Bullish trend, EMA 9/21 & BB middle alignment with supporting volume."
+          "CALL confirmed at $cappedConfidence% (>=65%): Bullish alignment & momentum$rejectionTag"
         SignalAction.PUT ->
-          "PUT confirmed at $cappedConfidence% (>70%): Bearish rejection & EMA 9/21 + BB middle downside confirmation."
+          "PUT confirmed at $cappedConfidence% (>=65%): Bearish pressure & rejection$rejectionTag"
         SignalAction.WAIT ->
           when {
             !ocrClear ->
-              "WAIT ($cappedConfidence%): OCR clarity too low (${(ocrReading.ocrClarityScore * 100).toInt()}%) — fallback protection active."
+              "WAIT ($cappedConfidence%): OCR clarity too low (${(ocrReading.ocrClarityScore * 100).toInt()}%)$rejectionTag"
             isChoppyOrDoji || isSqueezeChop ->
-              "WAIT ($cappedConfidence%): Choppy / sideways consolidation detected — avoiding false M1 entry."
+              "WAIT ($cappedConfidence%): Choppy / sideways market — waiting for clear move$rejectionTag"
             hasDirectionConflict ->
-              "WAIT ($cappedConfidence%): Conflicting indicator signals — threshold >70% not met."
+              "WAIT ($cappedConfidence%): Conflicting signals — below 65% confirmation$rejectionTag"
             else ->
-              "WAIT ($cappedConfidence%): Confirmation <= 70% threshold — waiting for stronger S/R + momentum alignment."
+              "WAIT ($cappedConfidence%): Confirmation < 65% threshold$rejectionTag"
           }
       }
 
@@ -321,9 +341,9 @@ object SignalConfirmationEngine {
         detail = wickSummary,
         scoreEarned = srScore,
         maxScore = 20,
-        passed = srScore >= 15,
-        bullishAligned = isBullCandidate && srScore >= 15,
-        bearishAligned = !isBullCandidate && srScore >= 15,
+        passed = srScore >= 12,
+        bullishAligned = isBullCandidate && srScore >= 12,
+        bearishAligned = !isBullCandidate && srScore >= 12,
       ),
       CriterionEvaluation(
         name = "Candlestick Pattern",
@@ -336,7 +356,12 @@ object SignalConfirmationEngine {
       ),
       CriterionEvaluation(
         name = "Volume Confirmation",
-        detail = String.format("%.2fx avg volume (%s)", volumeRatio, if (volumeConfirmed) "Confirmed" else "Weak"),
+        detail =
+          String.format(
+            "%.2fx avg volume (%s)",
+            volumeRatio,
+            if (volumeConfirmed) "Confirmed" else "Weak",
+          ),
         scoreEarned = volumeScore,
         maxScore = 10,
         passed = volumeScore >= 7,
