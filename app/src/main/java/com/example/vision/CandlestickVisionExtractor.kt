@@ -5,6 +5,8 @@ import android.graphics.Color
 import com.example.model.Candle
 import com.example.model.PriceScalePoint
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 data class VisionExtractionResult(
   val candles: List<Candle>,
@@ -15,8 +17,8 @@ class CandlestickVisionExtractor {
 
   /**
    * Scans the chart viewport of [bitmap] for bullish (green) and bearish (red) candle structures,
-   * extracts high/open/close/low + bottom volume bars, and maps pixel Y to price using [scalePoints].
-   * Never throws or hangs if scalePoints are absent; falls back cleanly to normalized price coordinates.
+   * preserves upper/lower wicks alongside candle bodies + bottom volume bars, and maps pixel Y
+   * to price using [scalePoints].
    */
   fun extractCandles(
     bitmap: Bitmap,
@@ -37,9 +39,8 @@ class CandlestickVisionExtractor {
     val volTopY = (height * 0.79f).toInt().coerceIn(bottomY, height)
     val volBottomY = (height * 0.89f).toInt().coerceIn(volTopY, height)
 
-    // Sample column-by-column for green / red candle pixels
-    val stepX = maxOf(1, (rightX - leftX) / 260)
-    val stepY = maxOf(1, (bottomY - topY) / 220)
+    val stepX = max(1, (rightX - leftX) / 300)
+    val stepY = max(1, (bottomY - topY) / 260)
 
     data class ColumnSample(
       val x: Int,
@@ -60,8 +61,8 @@ class CandlestickVisionExtractor {
         val g = Color.green(pixel)
         val b = Color.blue(pixel)
 
-        val isBullGreen = g > 90 && g - r >= 24 && g - b >= 14
-        val isBearRed = r > 95 && r - g >= 24 && r - b >= 14
+        val isBullGreen = g > 85 && g - r >= 20 && g - b >= 12
+        val isBearRed = r > 90 && r - g >= 20 && r - b >= 12
 
         if (isBullGreen) bullYs.add(y)
         else if (isBearRed) bearYs.add(y)
@@ -77,7 +78,7 @@ class CandlestickVisionExtractor {
           val r = Color.red(pixel)
           val g = Color.green(pixel)
           val b = Color.blue(pixel)
-          if ((g > 75 && g - r >= 18) || (r > 75 && r - g >= 18) || (b > 110 && b - r >= 25)) {
+          if ((g > 70 && g - r >= 16) || (r > 70 && r - g >= 16) || (b > 105 && b - r >= 22)) {
             volPx += stepY
           }
           vy += stepY
@@ -94,8 +95,8 @@ class CandlestickVisionExtractor {
       return VisionExtractionResult(emptyList(), priceIsNormalizedFallback = true)
     }
 
-    // Group adjacent active columns into candle clusters
-    val maxGap = stepX * 3
+    // Group adjacent active columns into candle clusters with a tight gap so separate candles don't merge
+    val maxGap = max(stepX * 2, 3)
     val clusters = mutableListOf<MutableList<ColumnSample>>()
     for (col in columns) {
       val currentCluster = clusters.lastOrNull()
@@ -106,8 +107,13 @@ class CandlestickVisionExtractor {
       }
     }
 
-    // Build pixel-to-price mapper
-    val mapper = buildPriceMapper(scalePoints, topY.toFloat(), bottomY.toFloat(), fallbackAnchorPrice)
+    val mapper =
+      buildPriceMapper(
+        scalePoints = scalePoints,
+        topY = topY.toFloat(),
+        bottomY = bottomY.toFloat(),
+        fallbackAnchorPrice = fallbackAnchorPrice,
+      )
     val candles = mutableListOf<Candle>()
 
     clusters.forEachIndexed { idx, cluster ->
@@ -120,10 +126,14 @@ class CandlestickVisionExtractor {
       val yHighPx = activeYs.minOrNull()!!
       val yLowPx = activeYs.maxOrNull()!!
 
-      // Detect body top/bottom from columns with dense vertical continuity (wider than wick)
+      // Body is denser horizontally across the candle cluster; wicks are narrower vertical extensions
       val yCounts = activeYs.groupingBy { it }.eachCount()
       val maxColDensity = yCounts.values.maxOrNull() ?: 1
-      val bodyThreshold = if (cluster.size >= 3) maxOf(2, (maxColDensity * 0.55).toInt()) else 1
+      val bodyThreshold =
+        if (cluster.size >= 4) max(2, (maxColDensity * 0.65).toInt())
+        else if (cluster.size >= 2) max(2, (maxColDensity * 0.60).toInt())
+        else 1
+
       val bodyYs = yCounts.filter { it.value >= bodyThreshold }.keys
 
       val yBodyTopPx = (bodyYs.minOrNull() ?: yHighPx).coerceIn(yHighPx, yLowPx)
@@ -146,8 +156,8 @@ class CandlestickVisionExtractor {
         Candle(
           index = idx,
           open = openPrice,
-          high = maxOf(highPrice, openPrice, closePrice),
-          low = minOf(lowPrice, openPrice, closePrice),
+          high = max(highPrice, max(openPrice, closePrice)),
+          low = min(lowPrice, min(openPrice, closePrice)),
           close = closePrice,
           volume = estimatedVolume,
         )
@@ -175,7 +185,6 @@ class CandlestickVisionExtractor {
     fallbackAnchorPrice: Double?,
   ): PriceMapper {
     if (scalePoints.size >= 2) {
-      // Simple least-squares linear fit: price = slope * y + intercept
       val n = scalePoints.size.toDouble()
       val sumY = scalePoints.sumOf { it.yPixel.toDouble() }
       val sumP = scalePoints.sumOf { it.price }
@@ -186,14 +195,13 @@ class CandlestickVisionExtractor {
       if (abs(denom) > 1e-6) {
         val slope = (n * sumYP - sumY * sumP) / denom
         val intercept = (sumP - slope * sumY) / n
-        if (slope < 0.0) { // Higher Y on screen must correspond to lower price
+        if (slope < 0.0) {
           return PriceMapper(slope = slope, intercept = intercept, isNormalizedFallback = false)
         }
       }
     }
 
-    // Normalized fallback when OCR did not detect >= 2 price scale labels
-    val anchor = fallbackAnchorPrice ?: 1.0850
+    val anchor = fallbackAnchorPrice ?: 100.0
     val syntheticSpan = anchor * 0.0040
     val ySpan = (bottomY - topY).coerceAtLeast(100f).toDouble()
     val slope = -syntheticSpan / ySpan
