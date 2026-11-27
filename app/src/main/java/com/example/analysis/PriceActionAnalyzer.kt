@@ -44,21 +44,29 @@ object PriceActionAnalyzer {
       return CandlestickPattern.BEARISH_ENGULFING
     }
 
-    // Hammer / Bullish Pin Bar (long lower wick, small upper wick, body in upper third)
-    if (cur.lowerWickRatio >= 0.50 && cur.upperWickRatio <= 0.22 && cur.lowerWick >= cur.bodySize * 1.6) {
+    // Hammer / Bullish Pin Bar
+    if (
+      cur.lowerWickRatio >= 0.45 &&
+        cur.upperWickRatio <= 0.28 &&
+        cur.lowerWick >= cur.bodySize * 1.35
+    ) {
       return CandlestickPattern.HAMMER
     }
 
-    // Shooting Star / Bearish Pin Bar (long upper wick, small lower wick, body in lower third)
-    if (cur.upperWickRatio >= 0.50 && cur.lowerWickRatio <= 0.22 && cur.upperWick >= cur.bodySize * 1.6) {
+    // Shooting Star / Bearish Pin Bar
+    if (
+      cur.upperWickRatio >= 0.45 &&
+        cur.lowerWickRatio <= 0.28 &&
+        cur.upperWick >= cur.bodySize * 1.35
+    ) {
       return CandlestickPattern.SHOOTING_STAR
     }
 
     // Strong momentum candles
-    if (cur.isBullish && cur.bodyRatio >= 0.62 && cur.upperWickRatio <= 0.18) {
+    if (cur.isBullish && cur.bodyRatio >= 0.60 && cur.upperWickRatio <= 0.20) {
       return CandlestickPattern.BULLISH_MOMENTUM
     }
-    if (!cur.isBullish && cur.bodyRatio >= 0.62 && cur.lowerWickRatio <= 0.18) {
+    if (!cur.isBullish && cur.bodyRatio >= 0.60 && cur.lowerWickRatio <= 0.20) {
       return CandlestickPattern.BEARISH_MOMENTUM
     }
 
@@ -72,9 +80,9 @@ object PriceActionAnalyzer {
   ): WickRejection {
     val cur = candles.last()
     val prev = if (candles.size >= 2) candles[candles.size - 2] else cur
-    val proximityTolerance = (atr * 0.90).coerceAtLeast(abs(cur.close) * 0.00035)
+    val safeAtr = if (atr > 0.0) atr else abs(cur.close) * 0.0008
+    val proximityTolerance = (safeAtr * 1.35).coerceAtLeast(abs(cur.close) * 0.0005)
 
-    // Evaluate wick on current OR immediately preceding trigger candle
     val bestLowerRatio = maxOf(cur.lowerWickRatio, prev.lowerWickRatio)
     val bestUpperRatio = maxOf(cur.upperWickRatio, prev.upperWickRatio)
 
@@ -87,27 +95,28 @@ object PriceActionAnalyzer {
       supportCandidates.minByOrNull { abs(cur.low - it.price) }?.takeIf { zone ->
         abs(cur.low - zone.price) <= proximityTolerance ||
           abs(prev.low - zone.price) <= proximityTolerance ||
-          (cur.low <= zone.price && cur.close >= zone.price)
+          (cur.low <= zone.price && cur.close >= zone.price - proximityTolerance * 0.5)
       }
 
     val nearResistance: PriceZone? =
       resistanceCandidates.minByOrNull { abs(cur.high - it.price) }?.takeIf { zone ->
         abs(cur.high - zone.price) <= proximityTolerance ||
           abs(prev.high - zone.price) <= proximityTolerance ||
-          (cur.high >= zone.price && cur.close <= zone.price)
+          (cur.high >= zone.price && cur.close <= zone.price + proximityTolerance * 0.5)
       }
 
-    // Strict rejection: meaningful lower wick (>= 38%) near support AND closing bullish or recovering
-    val bullishLowerWick =
-      bestLowerRatio >= 0.38 &&
-        nearSupport != null &&
-        cur.close >= cur.open - cur.totalRange * 0.12
+    val lowerRecovered = cur.close >= cur.open - cur.totalRange * 0.18
+    val upperRejected = cur.close <= cur.open + cur.totalRange * 0.18
 
-    // Strict rejection: meaningful upper wick (>= 38%) near resistance AND closing bearish or fading
+    val bullishLowerWick =
+      bestLowerRatio >= 0.32 &&
+        lowerRecovered &&
+        (nearSupport != null || bestLowerRatio >= 0.45)
+
     val bearishUpperWick =
-      bestUpperRatio >= 0.38 &&
-        nearResistance != null &&
-        cur.close <= cur.open + cur.totalRange * 0.12
+      bestUpperRatio >= 0.32 &&
+        upperRejected &&
+        (nearResistance != null || bestUpperRatio >= 0.45)
 
     val status =
       when {
@@ -115,11 +124,15 @@ object PriceActionAnalyzer {
           "Bullish lower-wick rejection at ${nearSupport.strength.label} Support (${(bestLowerRatio * 100).toInt()}%)"
         bearishUpperWick && nearResistance != null ->
           "Bearish upper-wick rejection at ${nearResistance.strength.label} Resistance (${(bestUpperRatio * 100).toInt()}%)"
-        bestLowerRatio >= 0.42 ->
-          "Mid-range lower wick (${(bestLowerRatio * 100).toInt()}%) — awaiting S/R touch"
-        bestUpperRatio >= 0.42 ->
-          "Mid-range upper wick (${(bestUpperRatio * 100).toInt()}%) — awaiting S/R touch"
-        else -> "No decisive wick rejection at S/R"
+        bullishLowerWick ->
+          "Bullish lower-wick rejection (${(bestLowerRatio * 100).toInt()}%)"
+        bearishUpperWick ->
+          "Bearish upper-wick rejection (${(bestUpperRatio * 100).toInt()}%)"
+        bestLowerRatio >= 0.30 ->
+          "Lower wick forming (${(bestLowerRatio * 100).toInt()}%)"
+        bestUpperRatio >= 0.30 ->
+          "Upper wick forming (${(bestUpperRatio * 100).toInt()}%)"
+        else -> "No decisive wick rejection"
       }
 
     return WickRejection(
