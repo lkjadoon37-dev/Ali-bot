@@ -23,7 +23,7 @@ data class BollingerSeries(
 /**
  * Unified technical analysis engine responsible for calculating EMA 9/21,
  * Bollinger Bands (20, 2.0), Support/Resistance zones, wick rejections,
- * and >70% CALL/PUT vs WAIT signal confirmation.
+ * and >=65% CALL/PUT vs WAIT signal confirmation.
  */
 class SignalEngine {
 
