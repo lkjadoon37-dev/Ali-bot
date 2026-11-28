@@ -26,6 +26,12 @@ object AnalyzerStateHolder {
   private val _settings = MutableStateFlow(AnalyzerSettings())
   val settings: StateFlow<AnalyzerSettings> = _settings.asStateFlow()
 
+  private val _lastKnownPair = MutableStateFlow<String?>(null)
+  val lastKnownPair: StateFlow<String?> = _lastKnownPair.asStateFlow()
+
+  private val _lastKnownPrice = MutableStateFlow<Double?>(null)
+  val lastKnownPrice: StateFlow<Double?> = _lastKnownPrice.asStateFlow()
+
   @Volatile private var onSettingsChanged: ((AnalyzerSettings) -> Unit)? = null
 
   fun attachSettingsListener(listener: ((AnalyzerSettings) -> Unit)?) {
@@ -47,18 +53,38 @@ object AnalyzerStateHolder {
     suppressedByCooldown: Boolean,
     incrementFrameCount: Boolean = false,
   ) {
-    _latestResult.value = result
+    val cleanPair = result.pairName.takeIf {
+      it.isNotBlank() && !it.contains("Fallback", true) && !it.contains("N/A", true)
+    }
+    if (cleanPair != null) {
+      _lastKnownPair.value = cleanPair
+    }
+
+    val cleanPrice = result.currentPrice.takeIf { it.isFinite() && it > 0.0 }
+    if (cleanPrice != null) {
+      _lastKnownPrice.value = cleanPrice
+    }
+
+    val preservedResult =
+      if (cleanPair == null && _lastKnownPair.value != null) {
+        result.copy(pairName = _lastKnownPair.value!!)
+      } else {
+        result
+      }
+
+    _latestResult.value = preservedResult
+
     val entry =
       SignalLogEntry(
         id = idCounter.getAndIncrement(),
-        timestampMs = result.timestampMs,
-        pairName = result.pairName,
-        price = result.currentPrice,
-        timeframe = result.timeframeLabel,
-        signal = result.signal,
-        confidencePercent = result.confidencePercent,
-        trend = result.trend,
-        summary = result.decisionSummary,
+        timestampMs = preservedResult.timestampMs,
+        pairName = preservedResult.pairName,
+        price = preservedResult.currentPrice,
+        timeframe = preservedResult.timeframeLabel,
+        signal = preservedResult.signal,
+        confidencePercent = preservedResult.confidencePercent,
+        trend = preservedResult.trend,
+        summary = preservedResult.decisionSummary,
         notificationSent = notificationSent,
         suppressedByCooldown = suppressedByCooldown,
       )
@@ -68,11 +94,11 @@ object AnalyzerStateHolder {
     _scanStatus.update { current ->
       current.copy(
         framesProcessed = if (incrementFrameCount) current.framesProcessed + 1 else current.framesProcessed,
-        lastScanTimestampMs = result.timestampMs,
+        lastScanTimestampMs = preservedResult.timestampMs,
         lastNotificationTimestampMs =
-          if (notificationSent) result.timestampMs else current.lastNotificationTimestampMs,
+          if (notificationSent) preservedResult.timestampMs else current.lastNotificationTimestampMs,
         statusMessage =
-          "${result.mode.label}: ${result.pairName} • ${result.signal.label} (${result.confidencePercent}%)",
+          "${preservedResult.mode.label}: ${preservedResult.pairName} • ${preservedResult.signal.label} (${preservedResult.confidencePercent}%)",
       )
     }
   }
