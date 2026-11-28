@@ -49,10 +49,6 @@ data class PermissionSnapshot(
   val notificationsGranted: Boolean = true,
 )
 
-/**
- * Coordinates projected chart frame OCR via ML Kit TextRecognition,
- * candlestick parsing, and SignalEngine (EMA 9/21, Bollinger Bands, S/R) analysis.
- */
 class ChartAnalysisViewModel(application: Application) : AndroidViewModel(application) {
 
   private val appContext = application.applicationContext
@@ -107,14 +103,12 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
     _permissionSnapshot.value = PermissionSnapshot(overlayOk, notifOk)
   }
 
-  /**
-   * Uses Google ML Kit TextRecognition directly on a projected or captured chart Bitmap
-   * to extract active asset/pair name, current price, price scale ticks, and timeframe.
-   */
   suspend fun extractAssetAndPriceWithMlKit(
     bitmap: Bitmap,
-    lastKnownPair: String? = latestResult.value?.pairName,
-    lastKnownPrice: Double? = latestResult.value?.currentPrice,
+    lastKnownPair: String? =
+      AnalyzerStateHolder.lastKnownPair.value ?: latestResult.value?.pairName,
+    lastKnownPrice: Double? =
+      AnalyzerStateHolder.lastKnownPrice.value ?: latestResult.value?.currentPrice,
   ): OcrFrameReading {
     val elements =
       withTimeoutOrNull(1800L) {
@@ -153,10 +147,6 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
       .also { _latestOcrReading.value = it }
   }
 
-  /**
-   * Processes a projected frame Bitmap through ML Kit TextRecognition,
-   * CandlestickVisionExtractor, and SignalEngine (EMA 9/21, Bollinger Bands, S/R).
-   */
   fun processProjectedFrame(
     bitmap: Bitmap,
     mode: AnalyzerMode = AnalyzerMode.LIVE_SCREEN_SCAN,
@@ -176,12 +166,14 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
               )
 
             if (vision.candles.size >= 12) {
-              signalEngine.evaluateFrame(
-                candles = vision.candles,
-                ocrReading = ocrReading,
-                mode = if (ocrReading.usedFallback) AnalyzerMode.OCR_FALLBACK else mode,
-                priceIsNormalizedFallback = vision.priceIsNormalizedFallback,
-              ).copy(previewBitmap = bitmap)
+              signalEngine
+                .evaluateFrame(
+                  candles = vision.candles,
+                  ocrReading = ocrReading,
+                  mode = if (ocrReading.usedFallback) AnalyzerMode.OCR_FALLBACK else mode,
+                  priceIsNormalizedFallback = vision.priceIsNormalizedFallback,
+                )
+                .copy(previewBitmap = bitmap)
             } else {
               pipeline.analyzeCapturedBitmap(bitmap)
             }
@@ -224,9 +216,10 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
     refreshPermissions()
     if (!Settings.canDrawOverlays(appContext)) return
 
-    val intent = Intent(appContext, ScreenAnalyzerService::class.java).apply {
-      action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
-    }
+    val intent =
+      Intent(appContext, ScreenAnalyzerService::class.java).apply {
+        action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
+      }
     try {
       if (scanStatus.value.isScanning) {
         appContext.startService(intent)
