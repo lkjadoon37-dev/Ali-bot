@@ -4,11 +4,11 @@ import com.example.model.AnalyzerSettings
 import com.example.model.ScanStatus
 import com.example.model.SignalAnalysisResult
 import com.example.model.SignalLogEntry
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.atomic.AtomicLong
 
 object AnalyzerStateHolder {
 
@@ -26,8 +26,15 @@ object AnalyzerStateHolder {
   private val _settings = MutableStateFlow(AnalyzerSettings())
   val settings: StateFlow<AnalyzerSettings> = _settings.asStateFlow()
 
+  @Volatile private var onSettingsChanged: ((AnalyzerSettings) -> Unit)? = null
+
+  fun attachSettingsListener(listener: ((AnalyzerSettings) -> Unit)?) {
+    onSettingsChanged = listener
+  }
+
   fun updateSettings(newSettings: AnalyzerSettings) {
     _settings.value = newSettings
+    onSettingsChanged?.invoke(newSettings)
   }
 
   fun updateScanStatus(transform: (ScanStatus) -> ScanStatus) {
