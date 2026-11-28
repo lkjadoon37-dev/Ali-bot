@@ -95,7 +95,6 @@ fun QuotexAnalyzerApp(
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
   val navController = rememberNavController()
-  val trading = LocalTradingColors.current
 
   val latestResult by viewModel.latestResult.collectAsStateWithLifecycle()
   val signalHistory by viewModel.signalHistory.collectAsStateWithLifecycle()
@@ -177,6 +176,15 @@ fun QuotexAnalyzerApp(
     }
   }
 
+  fun handleToggleHudFromMonitor() {
+    viewModel.refreshPermissions()
+    if (Settings.canDrawOverlays(context)) {
+      viewModel.toggleFloatingHud()
+    } else {
+      navigateTo(AppDestination.Setup.route)
+    }
+  }
+
   BoxWithConstraints(modifier = modifier.fillMaxSize()) {
     val isExpandedWidth = maxWidth >= 600.dp
 
@@ -250,7 +258,7 @@ fun QuotexAnalyzerApp(
                 permissions = permissions,
                 onStartLiveScan = { launchMediaProjectionPrompt() },
                 onStopLiveScan = { viewModel.stopLiveScreenScan() },
-                onToggleHud = { viewModel.toggleFloatingHud() },
+                onToggleHud = { handleToggleHudFromMonitor() },
                 onOpenSetup = { navigateTo(AppDestination.Setup.route) },
                 onOpenFrameLab = { navigateTo(AppDestination.FrameLab.route) },
               )
