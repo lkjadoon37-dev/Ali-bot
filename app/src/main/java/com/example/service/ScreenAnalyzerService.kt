@@ -5,8 +5,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
@@ -19,6 +21,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -45,7 +48,7 @@ class ScreenAnalyzerService : Service() {
   private var imageReader: ImageReader? = null
   private var captureThread: HandlerThread? = null
   private var captureHandler: Handler? = null
-  private val mainHandler = Handler(android.os.Looper.getMainLooper())
+  private val mainHandler = Handler(Looper.getMainLooper())
   private val pipeline = FrameAnalysisPipeline()
   private val notificationManager by lazy { SignalNotificationManager(applicationContext) }
 
@@ -59,6 +62,16 @@ class ScreenAnalyzerService : Service() {
 
   private var lastProcessedMs = 0L
   private var isScanningActive = false
+  private var isTargetAppActive = false
+
+  private val targetGuardRunnable =
+    object : Runnable {
+      override fun run() {
+        if (!isScanningActive && mediaProjection == null) return
+        enforceTargetAppState()
+        mainHandler.postDelayed(this, TARGET_CHECK_INTERVAL_MS)
+      }
+    }
 
   private val projectionCallback =
     object : MediaProjection.Callback() {
@@ -70,7 +83,7 @@ class ScreenAnalyzerService : Service() {
   override fun onCreate() {
     super.onCreate()
     createChannel()
-    startForeground(NOTIFICATION_ID, buildNotification("Monitoring chart screen"))
+    startForegroundWithProjectionType("Monitoring chart screen")
     val thread = HandlerThread("ScreenCaptureThread").apply { start() }
     captureThread = thread
     captureHandler = Handler(thread.looper)
@@ -79,7 +92,7 @@ class ScreenAnalyzerService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_START_SCAN -> {
-        startForeground(NOTIFICATION_ID, buildNotification("Scanning screen..."))
+        startForegroundWithProjectionType("Scanning screen...")
         AnalyzerStateHolder.updateScanStatus { current ->
           current.copy(
             isScanning = true,
@@ -98,9 +111,9 @@ class ScreenAnalyzerService : Service() {
 
         if (resultCode == Activity.RESULT_OK && resultData != null) {
           startProjection(resultCode, resultData)
-          if (AnalyzerStateHolder.settings.value.hudEnabled && Settings.canDrawOverlays(this)) {
-            mainHandler.post { showHud() }
-          }
+          startTargetGuardLoop()
+          launchQuotexIfInstalled()
+          mainHandler.post { enforceTargetAppState() }
         } else {
           AnalyzerStateHolder.updateScanStatus { current ->
             current.copy(
@@ -112,14 +125,24 @@ class ScreenAnalyzerService : Service() {
       }
 
       ACTION_TOGGLE_HUD -> {
-        startForeground(
-          NOTIFICATION_ID,
-          buildNotification(if (isScanningActive) "Scanning screen..." else "Service ready"),
+        startForegroundWithProjectionType(
+          if (isScanningActive) "Scanning screen..." else "Service ready",
         )
-        mainHandler.post { toggleHud() }
+        mainHandler.post {
+          if (isHudShowing()) {
+            hideHud()
+          } else if (isAllowedForegroundApp()) {
+            showHud()
+          }
+        }
+      }
+
+      ACTION_HIDE_HUD -> {
+        mainHandler.post { hideHud() }
       }
 
       ACTION_STOP_SCAN -> {
+        stopTargetGuardLoop()
         mainHandler.post { hideHud() }
         stopCaptureInternal()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -129,11 +152,83 @@ class ScreenAnalyzerService : Service() {
     return START_STICKY
   }
 
-  private fun toggleHud() {
-    if (isHudShowing()) {
-      hideHud()
+  private fun startForegroundWithProjectionType(contentText: String) {
+    val notification = buildNotification(contentText)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      startForeground(
+        NOTIFICATION_ID,
+        notification,
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+      )
     } else {
+      startForeground(NOTIFICATION_ID, notification)
+    }
+  }
+
+  private fun startTargetGuardLoop() {
+    mainHandler.removeCallbacks(targetGuardRunnable)
+    mainHandler.post(targetGuardRunnable)
+  }
+
+  private fun stopTargetGuardLoop() {
+    mainHandler.removeCallbacks(targetGuardRunnable)
+    isTargetAppActive = false
+  }
+
+  private fun enforceTargetAppState() {
+    val allowed = isAllowedForegroundApp()
+    isTargetAppActive = allowed
+
+    if (!allowed) {
+      // اپنی app یا کسی اور app/home screen پر جانے پر HUD چھپائیں اور fallback/signal روکیں
+      hideHud()
+      AnalyzerStateHolder.updateScanStatus { current ->
+        current.copy(
+          isScanning = isScanningActive,
+          statusMessage = "Paused: Switch to Quotex app or Chrome",
+        )
+      }
+      return
+    }
+
+    if (AnalyzerStateHolder.settings.value.hudEnabled && Settings.canDrawOverlays(this)) {
       showHud()
+    }
+    if (isScanningActive) {
+      AnalyzerStateHolder.updateScanStatus { current ->
+        current.copy(
+          isScanning = true,
+          statusMessage = "Live screen scan active",
+        )
+      }
+    }
+  }
+
+  private fun isAllowedForegroundApp(): Boolean {
+    val fgPackage = getForegroundPackageName() ?: return false
+    if (fgPackage == packageName) return false // اپنی analyzer app پر ہمیشہ بند
+    return fgPackage in QUOTEX_APP_PACKAGES || fgPackage == CHROME_PACKAGE
+  }
+
+  private fun getForegroundPackageName(): String? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return null
+    val usageStatsManager =
+      getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+    val endTime = System.currentTimeMillis()
+    val beginTime = endTime - 10_000L
+    val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, beginTime, endTime)
+    if (stats.isNullOrEmpty()) return null
+    return stats.maxByOrNull { it.lastTimeUsed }?.packageName
+  }
+
+  private fun launchQuotexIfInstalled() {
+    for (pkg in QUOTEX_APP_PACKAGES) {
+      val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+      if (launchIntent != null) {
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(launchIntent) }
+        return
+      }
     }
   }
 
@@ -142,6 +237,10 @@ class ScreenAnalyzerService : Service() {
   }
 
   private fun showHud() {
+    if (!isAllowedForegroundApp()) {
+      hideHud()
+      return
+    }
     if (!Settings.canDrawOverlays(this)) {
       AnalyzerStateHolder.updateScanStatus { current ->
         current.copy(isHudVisible = false, statusMessage = "Overlay permission required")
@@ -198,6 +297,7 @@ class ScreenAnalyzerService : Service() {
             onClose = { mainHandler.post { hideHud() } },
             onStopScan = {
               mainHandler.post {
+                stopTargetGuardLoop()
                 hideHud()
                 stopCaptureInternal()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -291,28 +391,37 @@ class ScreenAnalyzerService : Service() {
             try {
               val now = System.currentTimeMillis()
               val interval = AnalyzerStateHolder.settings.value.scanIntervalMs.coerceAtLeast(500L)
-              if (!isScanningActive || now - lastProcessedMs < interval) {
+              if (!isScanningActive || !isTargetAppActive || now - lastProcessedMs < interval) {
                 return@setOnImageAvailableListener
               }
               lastProcessedMs = now
 
               val bitmap = imageToBitmap(image, width, height) ?: return@setOnImageAvailableListener
-              val result =
-                runBlocking {
-                  pipeline.analyzeCapturedBitmap(bitmap = bitmap)
+              try {
+                val result =
+                  runBlocking {
+                    pipeline.analyzeCapturedBitmap(bitmap = bitmap)
+                  }
+                if (!isTargetAppActive) return@setOnImageAvailableListener
+
+                val dispatch =
+                  notificationManager.maybeNotifySignal(
+                    result = result,
+                    settings = AnalyzerStateHolder.settings.value,
+                  )
+                mainHandler.post {
+                  if (!isTargetAppActive) return@post
+                  AnalyzerStateHolder.recordResult(
+                    result = result,
+                    notificationSent = dispatch.notificationSent,
+                    suppressedByCooldown = dispatch.suppressedByCooldown,
+                    incrementFrameCount = true,
+                  )
                 }
-              val dispatch =
-                notificationManager.maybeNotifySignal(
-                  result = result,
-                  settings = AnalyzerStateHolder.settings.value,
-                )
-              mainHandler.post {
-                AnalyzerStateHolder.recordResult(
-                  result = result,
-                  notificationSent = dispatch.notificationSent,
-                  suppressedByCooldown = dispatch.suppressedByCooldown,
-                  incrementFrameCount = true,
-                )
+              } finally {
+                if (!bitmap.isRecycled) {
+                  bitmap.recycle()
+                }
               }
             } finally {
               image.close()
@@ -389,6 +498,7 @@ class ScreenAnalyzerService : Service() {
   }
 
   override fun onDestroy() {
+    stopTargetGuardLoop()
     mainHandler.post { hideHud() }
     stopCaptureInternal()
     captureThread?.quitSafely()
@@ -449,7 +559,18 @@ class ScreenAnalyzerService : Service() {
     const val ACTION_START_SCAN = "com.example.service.ACTION_START_SCAN"
     const val ACTION_STOP_SCAN = "com.example.service.ACTION_STOP_SCAN"
     const val ACTION_TOGGLE_HUD = "com.example.service.ACTION_TOGGLE_HUD"
+    const val ACTION_HIDE_HUD = "com.example.service.ACTION_HIDE_HUD"
     const val EXTRA_RESULT_CODE = "com.example.service.EXTRA_RESULT_CODE"
     const val EXTRA_RESULT_DATA = "com.example.service.EXTRA_RESULT_DATA"
+
+    private const val CHROME_PACKAGE = "com.android.chrome"
+    private const val TARGET_CHECK_INTERVAL_MS = 600L
+
+    // اگر Quotex app کا exact package name مختلف ہو تو یہاں شامل کر دیں
+    private val QUOTEX_APP_PACKAGES = setOf(
+      "io.quotex.app",
+      "com.quotex.trade",
+      "org.quotex",
+    )
   }
 }
