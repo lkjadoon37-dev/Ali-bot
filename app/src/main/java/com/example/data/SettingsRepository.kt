@@ -5,13 +5,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AnalyzerSettings
 import com.example.model.ThemePreference
+import java.io.IOException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.analyzerDataStore: DataStore<Preferences> by
@@ -30,20 +33,28 @@ class SettingsRepository(private val context: Context) {
   }
 
   val settingsFlow: Flow<AnalyzerSettings> =
-    context.analyzerDataStore.data.map { prefs ->
-      val themeName = prefs[Keys.THEME_PREFERENCE] ?: ThemePreference.DARK.name
-      val theme =
-        runCatching { ThemePreference.valueOf(themeName) }.getOrDefault(ThemePreference.DARK)
-      AnalyzerSettings(
-        scanIntervalMs = prefs[Keys.SCAN_INTERVAL_MS] ?: 1200L,
-        alertCooldownSeconds = prefs[Keys.COOLDOWN_SECONDS] ?: 60,
-        hudCompactMode = prefs[Keys.HUD_COMPACT_MODE] ?: false,
-        hudEnabled = prefs[Keys.HUD_ENABLED] ?: true,
-        notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
-        lateWindow20sTo5sEnabled = prefs[Keys.LATE_WINDOW_20S_TO_5S_ENABLED] ?: false,
-        themePreference = theme,
-      )
-    }
+    context.analyzerDataStore.data
+      .catch { exception ->
+        if (exception is IOException) {
+          emit(emptyPreferences())
+        } else {
+          throw exception
+        }
+      }
+      .map { prefs ->
+        val themeName = prefs[Keys.THEME_PREFERENCE] ?: ThemePreference.DARK.name
+        val theme =
+          runCatching { ThemePreference.valueOf(themeName) }.getOrDefault(ThemePreference.DARK)
+        AnalyzerSettings(
+          scanIntervalMs = prefs[Keys.SCAN_INTERVAL_MS] ?: 1200L,
+          alertCooldownSeconds = prefs[Keys.COOLDOWN_SECONDS] ?: 60,
+          hudCompactMode = prefs[Keys.HUD_COMPACT_MODE] ?: false,
+          hudEnabled = prefs[Keys.HUD_ENABLED] ?: true,
+          notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+          lateWindow20sTo5sEnabled = prefs[Keys.LATE_WINDOW_20S_TO_5S_ENABLED] ?: false,
+          themePreference = theme,
+        )
+      }
 
   suspend fun saveAllSettings(settings: AnalyzerSettings) {
     context.analyzerDataStore.edit { prefs ->
