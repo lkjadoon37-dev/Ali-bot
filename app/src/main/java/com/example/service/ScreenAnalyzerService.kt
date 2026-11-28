@@ -31,14 +31,14 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
-import com.example.quotexm1analyzer.MainActivity
-import com.example.quotexm1analyzer.R
+import com.example.MainActivity
+import com.example.R
 
 class ScreenAnalyzerService : Service() {
 
     companion object {
-        const val ACTION_START = "com.example.quotexm1analyzer.action.START_SCAN"
-        const val ACTION_STOP = "com.example.quotexm1analyzer.action.STOP_SCAN"
+        const val ACTION_START = "com.example.action.START_SCAN"
+        const val ACTION_STOP = "com.example.action.STOP_SCAN"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 
