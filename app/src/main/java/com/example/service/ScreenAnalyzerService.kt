@@ -83,7 +83,6 @@ class ScreenAnalyzerService : Service() {
   override fun onCreate() {
     super.onCreate()
     createChannel()
-    startForegroundWithProjectionType("Monitoring chart screen")
     val thread = HandlerThread("ScreenCaptureThread").apply { start() }
     captureThread = thread
     captureHandler = Handler(thread.looper)
@@ -92,14 +91,6 @@ class ScreenAnalyzerService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       ACTION_START_SCAN -> {
-        startForegroundWithProjectionType("Scanning screen...")
-        AnalyzerStateHolder.updateScanStatus { current ->
-          current.copy(
-            isScanning = true,
-            statusMessage = "Starting live screen scan...",
-          )
-        }
-
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
         val resultData: Intent? =
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -109,24 +100,51 @@ class ScreenAnalyzerService : Service() {
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
           }
 
-        if (resultCode == Activity.RESULT_OK && resultData != null) {
-          startProjection(resultCode, resultData)
-          startTargetGuardLoop()
-          launchQuotexIfInstalled()
-          mainHandler.post { enforceTargetAppState() }
-        } else {
+        if (resultCode != Activity.RESULT_OK || resultData == null) {
           AnalyzerStateHolder.updateScanStatus { current ->
             current.copy(
               isScanning = false,
               statusMessage = "Screen capture permission not granted",
             )
           }
+          stopSelf()
+          return START_NOT_STICKY
+        }
+
+        val startedForeground = startForegroundSafely(
+          contentText = "Scanning screen...",
+          withProjectionType = true,
+        )
+        if (!startedForeground) {
+          AnalyzerStateHolder.updateScanStatus { current ->
+            current.copy(
+              isScanning = false,
+              statusMessage = "Unable to start foreground capture service",
+            )
+          }
+          stopSelf()
+          return START_NOT_STICKY
+        }
+
+        AnalyzerStateHolder.updateScanStatus { current ->
+          current.copy(
+            isScanning = true,
+            statusMessage = "Starting live screen scan...",
+          )
+        }
+
+        startProjection(resultCode, resultData)
+        if (isScanningActive) {
+          startTargetGuardLoop()
+          launchQuotexIfInstalled()
+          mainHandler.post { enforceTargetAppState() }
         }
       }
 
       ACTION_TOGGLE_HUD -> {
-        startForegroundWithProjectionType(
-          if (isScanningActive) "Scanning screen..." else "Service ready",
+        startForegroundSafely(
+          contentText = if (isScanningActive) "Scanning screen..." else "Service ready",
+          withProjectionType = isScanningActive && mediaProjection != null,
         )
         mainHandler.post {
           if (isHudShowing()) {
@@ -145,24 +163,32 @@ class ScreenAnalyzerService : Service() {
         stopTargetGuardLoop()
         mainHandler.post { hideHud() }
         stopCaptureInternal()
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
       }
     }
     return START_STICKY
   }
 
-  private fun startForegroundWithProjectionType(contentText: String) {
-    val notification = buildNotification(contentText)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(
-        NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
-      )
-    } else {
-      startForeground(NOTIFICATION_ID, notification)
-    }
+  private fun startForegroundSafely(
+    contentText: String,
+    withProjectionType: Boolean,
+  ): Boolean {
+    return runCatching {
+      val notification = buildNotification(contentText)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val serviceType =
+          if (withProjectionType) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+          } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST
+          }
+        startForeground(NOTIFICATION_ID, notification, serviceType)
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      true
+    }.getOrDefault(false)
   }
 
   private fun startTargetGuardLoop() {
@@ -180,7 +206,6 @@ class ScreenAnalyzerService : Service() {
     isTargetAppActive = allowed
 
     if (!allowed) {
-      // اپنی app یا کسی اور app/home screen پر جانے پر HUD چھپائیں اور fallback/signal روکیں
       hideHud()
       AnalyzerStateHolder.updateScanStatus { current ->
         current.copy(
@@ -206,24 +231,28 @@ class ScreenAnalyzerService : Service() {
 
   private fun isAllowedForegroundApp(): Boolean {
     val fgPackage = getForegroundPackageName() ?: return false
-    if (fgPackage == packageName) return false // اپنی analyzer app پر ہمیشہ بند
+    if (fgPackage == packageName) return false
     return fgPackage in QUOTEX_APP_PACKAGES || fgPackage == CHROME_PACKAGE
   }
 
   private fun getForegroundPackageName(): String? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return null
     val usageStatsManager =
-      getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return null
+      runCatching { getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager }.getOrNull()
+        ?: return null
     val endTime = System.currentTimeMillis()
     val beginTime = endTime - 10_000L
-    val stats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, beginTime, endTime)
+    val stats =
+      runCatching {
+        usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, beginTime, endTime)
+      }.getOrNull()
     if (stats.isNullOrEmpty()) return null
     return stats.maxByOrNull { it.lastTimeUsed }?.packageName
   }
 
   private fun launchQuotexIfInstalled() {
     for (pkg in QUOTEX_APP_PACKAGES) {
-      val launchIntent = packageManager.getLaunchIntentForPackage(pkg)
+      val launchIntent = runCatching { packageManager.getLaunchIntentForPackage(pkg) }.getOrNull()
       if (launchIntent != null) {
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { startActivity(launchIntent) }
@@ -300,7 +329,7 @@ class ScreenAnalyzerService : Service() {
                 stopTargetGuardLoop()
                 hideHud()
                 stopCaptureInternal()
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf()
               }
             },
@@ -364,7 +393,7 @@ class ScreenAnalyzerService : Service() {
     stopCaptureInternal()
 
     val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-    val projection = manager.getMediaProjection(resultCode, resultData)
+    val projection = runCatching { manager.getMediaProjection(resultCode, resultData) }.getOrNull()
     if (projection == null) {
       AnalyzerStateHolder.updateScanStatus { current ->
         current.copy(
@@ -432,18 +461,32 @@ class ScreenAnalyzerService : Service() {
       }
     imageReader = reader
 
-    virtualDisplay =
-      projection.createVirtualDisplay(
-        "QuotexAnalyzerDisplay",
-        width,
-        height,
-        density,
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-        reader.surface,
-        null,
-        captureHandler,
-      )
+    val display =
+      runCatching {
+        projection.createVirtualDisplay(
+          "QuotexAnalyzerDisplay",
+          width,
+          height,
+          density,
+          DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+          reader.surface,
+          null,
+          captureHandler,
+        )
+      }.getOrNull()
 
+    if (display == null) {
+      stopCaptureInternal()
+      AnalyzerStateHolder.updateScanStatus { current ->
+        current.copy(
+          isScanning = false,
+          statusMessage = "Unable to create screen capture display",
+        )
+      }
+      return
+    }
+
+    virtualDisplay = display
     isScanningActive = true
     AnalyzerStateHolder.updateScanStatus { current ->
       current.copy(
@@ -566,7 +609,6 @@ class ScreenAnalyzerService : Service() {
     private const val CHROME_PACKAGE = "com.android.chrome"
     private const val TARGET_CHECK_INTERVAL_MS = 600L
 
-    // اگر Quotex app کا exact package name مختلف ہو تو یہاں شامل کر دیں
     private val QUOTEX_APP_PACKAGES = setOf(
       "io.quotex.app",
       "com.quotex.trade",
