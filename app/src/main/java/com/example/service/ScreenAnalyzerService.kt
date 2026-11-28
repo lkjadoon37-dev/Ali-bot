@@ -20,8 +20,8 @@ import android.os.HandlerThread
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.example.data.AnalyzerStateHolder
-import com.example.model.AnalyzerMode
 import com.example.vision.FrameAnalysisPipeline
+import kotlinx.coroutines.runBlocking
 
 class ScreenAnalyzerService : Service() {
 
@@ -137,10 +137,9 @@ class ScreenAnalyzerService : Service() {
 
               val bitmap = imageToBitmap(image, width, height) ?: return@setOnImageAvailableListener
               val result =
-                pipeline.analyzeCapturedBitmap(
-                  bitmap = bitmap,
-                  mode = AnalyzerMode.LIVE_SCREEN_SCAN,
-                )
+                runBlocking {
+                  pipeline.analyzeCapturedBitmap(bitmap = bitmap)
+                }
               val dispatch =
                 notificationManager.maybeNotifySignal(
                   result = result,
