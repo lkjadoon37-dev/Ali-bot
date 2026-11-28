@@ -1,4 +1,3 @@
-
 package com.example.vision
 
 import android.graphics.Bitmap
@@ -66,22 +65,22 @@ class FrameAnalysisPipeline(
         fallbackCandles: List<Candle>?,
     ): SignalAnalysisResult {
 
+        val isLiveMode =
+            mode == AnalyzerMode.LIVE_SCREEN_SCAN ||
+                mode == AnalyzerMode.CAPTURED_FRAME
+
         // STEP 1: OCR
         val ocrReading = try {
             ocrParser.parseBitmap(
                 bitmap = bitmap,
-                lastKnownPair = if (
-                    mode == AnalyzerMode.LIVE_SCREEN_SCAN
-                ) lastKnownPair else null,
-                lastKnownPrice = if (
-                    mode == AnalyzerMode.LIVE_SCREEN_SCAN
-                ) lastKnownPrice else null
+                lastKnownPair = if (isLiveMode) lastKnownPair else null,
+                lastKnownPrice = if (isLiveMode) lastKnownPrice else null
             )
         } catch (_: Exception) {
             OcrFrameReading(
-                pairName = lastKnownPair ?: "OCR UNAVAILABLE",
+                pairName = if (isLiveMode) (lastKnownPair ?: "WAITING CHART") else "OCR UNAVAILABLE",
                 isOtc = false,
-                currentPrice = lastKnownPrice,
+                currentPrice = if (isLiveMode) lastKnownPrice else null,
                 timeframeLabel = "M1",
                 candleCountdown = null,
                 scalePoints = emptyList(),
@@ -91,24 +90,30 @@ class FrameAnalysisPipeline(
             )
         }
 
-        // Save only fresh OCR information
-        if (
-            mode == AnalyzerMode.LIVE_SCREEN_SCAN &&
-            !ocrReading.usedFallback
-        ) {
-            lastKnownPair = ocrReading.pairName
-
-            if (ocrReading.currentPrice != null) {
-                lastKnownPrice = ocrReading.currentPrice
+        // Save only fresh, non-fallback OCR information
+        if (isLiveMode && !ocrReading.usedFallback) {
+            if (
+                ocrReading.pairName.isNotBlank() &&
+                !ocrReading.pairName.contains("WAITING", true) &&
+                !ocrReading.pairName.contains("Fallback", true)
+            ) {
+                lastKnownPair = ocrReading.pairName
+            }
+            val freshPrice = ocrReading.currentPrice?.takeIf { it.isFinite() && it > 0.0 }
+            if (freshPrice != null) {
+                lastKnownPrice = freshPrice
             }
         }
 
         // STEP 2: Candle extraction
+        val anchorPrice = ocrReading.currentPrice?.takeIf { it.isFinite() && it > 0.0 }
+            ?: if (isLiveMode) lastKnownPrice else null
+
         val visionResult = try {
             visionExtractor.extractCandles(
                 bitmap = bitmap,
                 scalePoints = ocrReading.scalePoints,
-                fallbackAnchorPrice = ocrReading.currentPrice
+                fallbackAnchorPrice = anchorPrice
             )
         } catch (_: Exception) {
             VisionExtractionResult(
@@ -118,73 +123,71 @@ class FrameAnalysisPipeline(
         }
 
         val extractedCandles = visionResult.candles
-
-        val sampleMode =
-            mode == AnalyzerMode.SAMPLE_SCENARIO
+        val sampleMode = mode == AnalyzerMode.SAMPLE_SCENARIO
 
         val candlesToAnalyze: List<Candle>
         var insufficientData = false
 
-        // STEP 3: Select candle data
+        // STEP 3: Select candle data without inventing 1.0850 on live frames
         when {
-
-            // Sample scenarios use supplied reference candles
             fallbackCandles != null &&
                 (sampleMode || mode == AnalyzerMode.OCR_FALLBACK) -> {
                 candlesToAnalyze = fallbackCandles
             }
 
-            // Use only candles extracted from this actual frame
-            extractedCandles.size >= 12 -> {
+            extractedCandles.size >= 8 -> {
                 candlesToAnalyze = extractedCandles
-
-                if (mode == AnalyzerMode.LIVE_SCREEN_SCAN) {
+                if (isLiveMode) {
                     updateRollingBuffer(extractedCandles)
                 }
             }
 
-            // Do not reuse old candles for a new live signal
+            isLiveMode && extractedCandles.isNotEmpty() -> {
+                insufficientData = true
+                candlesToAnalyze = extractedCandles
+            }
+
+            isLiveMode -> {
+                insufficientData = true
+                candlesToAnalyze = emptyList()
+            }
+
             else -> {
                 insufficientData = true
-
                 candlesToAnalyze =
                     if (extractedCandles.isNotEmpty()) {
                         extractedCandles
                     } else {
-                        buildNeutralFallbackSeries(
-                            ocrReading.currentPrice ?: 1.0850
-                        )
+                        buildNeutralFallbackSeries(anchorPrice ?: 1.0850)
                     }
             }
         }
 
-        // STEP 4: Validate current frame data
+        val resolvedPrice = anchorPrice ?: if (isLiveMode) 0.0 else 1.0850
+
         val effectiveOcr = if (
             insufficientData ||
-            extractedCandles.isEmpty()
+            candlesToAnalyze.isEmpty()
         ) {
             ocrReading.copy(
-                ocrClarityScore = minOf(
-                    ocrReading.ocrClarityScore,
-                    0.15
-                ),
-                usedFallback = true
+                currentPrice = if (resolvedPrice > 0.0) resolvedPrice else null,
+                ocrClarityScore = minOf(ocrReading.ocrClarityScore, 0.15),
+                usedFallback = isLiveMode
             )
         } else {
-            ocrReading
+            ocrReading.copy(
+                currentPrice = if (resolvedPrice > 0.0) resolvedPrice else ocrReading.currentPrice
+            )
         }
 
-        // STEP 5: Mark unreliable data as fallback
         val effectiveMode = if (
-            insufficientData ||
-            effectiveOcr.usedFallback
+            !sampleMode && (insufficientData || effectiveOcr.usedFallback || candlesToAnalyze.isEmpty())
         ) {
             AnalyzerMode.OCR_FALLBACK
         } else {
             mode
         }
 
-        // STEP 6: Calculate signal
         val result = signalEngine.evaluateFrame(
             candles = candlesToAnalyze,
             ocrReading = effectiveOcr,
@@ -192,10 +195,22 @@ class FrameAnalysisPipeline(
             priceIsNormalizedFallback =
                 visionResult.priceIsNormalizedFallback ||
                 insufficientData ||
+                candlesToAnalyze.isEmpty() ||
                 fallbackCandles != null
         )
 
+        val cleanedPrice = if (
+            isLiveMode &&
+            (candlesToAnalyze.isEmpty() || result.currentPrice == 1.085 || result.currentPrice == 1.08500) &&
+            (anchorPrice == null || anchorPrice == 1.085)
+        ) {
+            0.0
+        } else {
+            result.currentPrice
+        }
+
         return result.copy(
+            currentPrice = cleanedPrice,
             previewBitmap = bitmap
         )
     }
@@ -212,7 +227,6 @@ class FrameAnalysisPipeline(
     private fun buildNeutralFallbackSeries(
         anchor: Double
     ): List<Candle> {
-
         val safeAnchor = anchor.takeIf {
             it.isFinite() && it > 0.0
         } ?: 1.0850
