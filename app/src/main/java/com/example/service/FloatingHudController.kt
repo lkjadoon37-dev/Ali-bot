@@ -56,10 +56,14 @@ fun FloatingHudContent(
   val lateWindowEnabled = settings.lateWindow20sTo5sEnabled
   val notificationsEnabled = settings.notificationsEnabled
 
+  val hasValidLiveData = scanStatus.isScanning && latestResult != null && (latestResult?.currentPrice ?: 0.0) > 0.0
+  val activeSignal = if (hasValidLiveData) latestResult?.signal else SignalAction.WAIT
+  val activeConfidence = if (hasValidLiveData) (latestResult?.confidencePercent ?: 0) else 0
+
   val bg = Color(0xEC0C111C)
   val border = Color(0xFF28354C)
   val signalColor =
-    when (latestResult?.signal) {
+    when (activeSignal) {
       SignalAction.CALL -> Color(0xFF00E676)
       SignalAction.PUT -> Color(0xFFFF3D57)
       else -> Color(0xFFFFB300)
@@ -95,7 +99,7 @@ fun FloatingHudContent(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-          text = latestResult?.pairName ?: "QUOTEX M1",
+          text = if (hasValidLiveData) (latestResult?.pairName ?: "QUOTEX M1") else "QUOTEX M1",
           color = Color.White,
           fontFamily = SpaceGroteskFontFamily,
           fontWeight = FontWeight.Bold,
@@ -106,7 +110,6 @@ fun FloatingHudContent(
       }
 
       Row(verticalAlignment = Alignment.CenterVertically) {
-        // Notification ON/OFF switch pill
         val notifColor = if (notificationsEnabled) Color(0xFF34D399) else Color(0xFFF87171)
         Box(
           modifier =
@@ -129,7 +132,6 @@ fun FloatingHudContent(
           )
         }
         Spacer(Modifier.width(5.dp))
-        // Dedicated 20s-5s Buyer/Seller tab pill
         val pillColor = if (lateWindowEnabled) Color(0xFF38BDF8) else Color(0xFF7D8FA8)
         Box(
           modifier =
@@ -176,8 +178,7 @@ fun FloatingHudContent(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      val signalLabel = latestResult?.signal?.label ?: "WAIT"
-      val confidence = latestResult?.confidencePercent ?: 0
+      val signalLabel = activeSignal?.label ?: "WAIT"
       Box(
         modifier =
           Modifier.clip(RoundedCornerShape(8.dp))
@@ -186,7 +187,7 @@ fun FloatingHudContent(
             .padding(horizontal = 10.dp, vertical = 4.dp)
       ) {
         Text(
-          text = "$signalLabel $confidence%",
+          text = "$signalLabel $activeConfidence%",
           color = signalColor,
           fontFamily = SpaceGroteskFontFamily,
           fontWeight = FontWeight.Bold,
@@ -196,14 +197,21 @@ fun FloatingHudContent(
 
       Column(horizontalAlignment = Alignment.End) {
         Text(
-          text = latestResult?.let { formatHudPrice(it) } ?: "Scanning...",
+          text =
+            if (hasValidLiveData && latestResult != null) {
+              formatHudPrice(latestResult!!)
+            } else if (scanStatus.isScanning) {
+              "Scanning..."
+            } else {
+              "Paused"
+            },
           color = Color.White,
           fontFamily = JetBrainsMonoFontFamily,
           fontWeight = FontWeight.SemiBold,
           fontSize = 13.sp,
         )
         val tf = latestResult?.timeframeLabel ?: "M1"
-        val cd = latestResult?.candleCountdown?.let { " • $it" } ?: ""
+        val cd = if (hasValidLiveData) (latestResult?.candleCountdown?.let { " • $it" } ?: "") else ""
         Text(
           text = "$tf$cd",
           color = Color(0xFF38BDF8),
@@ -218,7 +226,7 @@ fun FloatingHudContent(
       Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(border))
       Spacer(Modifier.height(8.dp))
 
-      val trend = latestResult?.trend ?: TrendDirection.SIDEWAYS
+      val trend = if (hasValidLiveData) (latestResult?.trend ?: TrendDirection.SIDEWAYS) else TrendDirection.SIDEWAYS
       val trendColor =
         when (trend) {
           TrendDirection.BULLISH -> Color(0xFF00E676)
