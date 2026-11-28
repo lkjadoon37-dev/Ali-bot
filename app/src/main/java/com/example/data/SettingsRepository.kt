@@ -14,7 +14,8 @@ import com.example.model.ThemePreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-private val Context.analyzerDataStore: DataStore<Preferences> by preferencesDataStore(name = "quotex_analyzer_prefs")
+private val Context.analyzerDataStore: DataStore<Preferences> by
+  preferencesDataStore(name = "quotex_analyzer_prefs")
 
 class SettingsRepository(private val context: Context) {
 
@@ -24,6 +25,7 @@ class SettingsRepository(private val context: Context) {
     val HUD_COMPACT_MODE = booleanPreferencesKey("hud_compact_mode")
     val HUD_ENABLED = booleanPreferencesKey("hud_enabled")
     val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+    val LATE_WINDOW_20S_TO_5S_ENABLED = booleanPreferencesKey("late_window_20s_to_5s_enabled")
     val THEME_PREFERENCE = stringPreferencesKey("theme_preference")
   }
 
@@ -38,12 +40,27 @@ class SettingsRepository(private val context: Context) {
         hudCompactMode = prefs[Keys.HUD_COMPACT_MODE] ?: false,
         hudEnabled = prefs[Keys.HUD_ENABLED] ?: true,
         notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+        lateWindow20sTo5sEnabled = prefs[Keys.LATE_WINDOW_20S_TO_5S_ENABLED] ?: false,
         themePreference = theme,
       )
     }
 
+  suspend fun saveAllSettings(settings: AnalyzerSettings) {
+    context.analyzerDataStore.edit { prefs ->
+      prefs[Keys.SCAN_INTERVAL_MS] = settings.scanIntervalMs.coerceIn(600L, 4000L)
+      prefs[Keys.COOLDOWN_SECONDS] = settings.alertCooldownSeconds.coerceIn(15, 300)
+      prefs[Keys.HUD_COMPACT_MODE] = settings.hudCompactMode
+      prefs[Keys.HUD_ENABLED] = settings.hudEnabled
+      prefs[Keys.NOTIFICATIONS_ENABLED] = settings.notificationsEnabled
+      prefs[Keys.LATE_WINDOW_20S_TO_5S_ENABLED] = settings.lateWindow20sTo5sEnabled
+      prefs[Keys.THEME_PREFERENCE] = settings.themePreference.name
+    }
+  }
+
   suspend fun updateScanInterval(intervalMs: Long) {
-    context.analyzerDataStore.edit { it[Keys.SCAN_INTERVAL_MS] = intervalMs.coerceIn(600L, 4000L) }
+    context.analyzerDataStore.edit {
+      it[Keys.SCAN_INTERVAL_MS] = intervalMs.coerceIn(600L, 4000L)
+    }
   }
 
   suspend fun updateCooldownSeconds(seconds: Int) {
@@ -60,6 +77,10 @@ class SettingsRepository(private val context: Context) {
 
   suspend fun updateNotificationsEnabled(enabled: Boolean) {
     context.analyzerDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+  }
+
+  suspend fun updateLateWindow20sTo5sEnabled(enabled: Boolean) {
+    context.analyzerDataStore.edit { it[Keys.LATE_WINDOW_20S_TO_5S_ENABLED] = enabled }
   }
 
   suspend fun updateThemePreference(theme: ThemePreference) {
