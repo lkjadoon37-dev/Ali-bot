@@ -39,7 +39,7 @@
         </activity>
 
         <service
-            android:name=".ScreenAnalyzerService"
+            android:name="com.example.service.ScreenAnalyzerService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
