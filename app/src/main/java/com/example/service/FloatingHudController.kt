@@ -92,7 +92,7 @@ private fun FloatingHudContent(
               .border(1.dp, pillColor.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
               .clickable {
                 AnalyzerStateHolder.updateSettings(
-                  settings.copy(lateWindow20sTo5sEnabled = !settings.lateWindow20sTo5sEnabled)
+                  settings.copy(lateWindow20sTo5sEnabled = !lateWindowEnabled)
                 )
               }
               .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -140,7 +140,7 @@ private fun FloatingHudContent(
             .padding(horizontal = 10.dp, vertical = 4.dp)
       ) {
         Text(
-          text = "$signalLabel$confidence%",
+          text = "$signalLabel $confidence%",
           color = signalColor,
           fontFamily = SpaceGroteskFontFamily,
           fontWeight = FontWeight.Bold,
@@ -184,4 +184,8 @@ private fun FloatingHudContent(
       HudRow(
         label = "Alerts",
         value = if (notificationsEnabled) "Enabled (Max 1 / candle)" else "Muted (OFF)",
-        valueColor = if (notificationsEnabled) Color(0x
+        valueColor = if (notificationsEnabled) Color(0xFF34D399) else Color(0xFFF87171),
+      )
+    }
+  }
+}
