@@ -48,13 +48,11 @@ class FrameOcrParser {
 
         return withTimeoutOrNull(3000L) {
             suspendCancellableCoroutine { cont ->
-
                 try {
                     val image = InputImage.fromBitmap(bitmap, 0)
 
                     recognizer.process(image)
                         .addOnSuccessListener { visionText: Text ->
-
                             val items = mutableListOf<OcrTextElement>()
 
                             for (block in visionText.textBlocks) {
@@ -69,13 +67,15 @@ class FrameOcrParser {
                             }
 
                             if (cont.isActive) {
-                                cont.resume(items.distinctBy {
-                                    Triple(
-                                        it.text,
-                                        it.boundingBox?.top,
-                                        it.boundingBox?.left
-                                    )
-                                })
+                                cont.resume(
+                                    items.distinctBy {
+                                        Triple(
+                                            it.text,
+                                            it.boundingBox?.top,
+                                            it.boundingBox?.left
+                                        )
+                                    }
+                                )
                             }
                         }
                         .addOnFailureListener {
@@ -83,7 +83,6 @@ class FrameOcrParser {
                                 cont.resume(emptyList())
                             }
                         }
-
                 } catch (_: Exception) {
                     if (cont.isActive) {
                         cont.resume(emptyList())
@@ -131,7 +130,6 @@ class FrameOcrParser {
             }
 
         for (element in pairCandidates) {
-
             val text = element.text
                 .uppercase()
                 .replace("0", "O")
@@ -160,14 +158,10 @@ class FrameOcrParser {
         }
 
         if (detectedPair != null && !isOtc) {
-
             isOtc = elements.any { element ->
-
                 val box = element.boundingBox
-
                 val topArea =
-                    box == null ||
-                    box.top < imageHeight * 0.25f
+                    box == null || box.top < imageHeight * 0.25f
 
                 topArea && otcRegex.containsMatchIn(element.text)
             }
@@ -175,6 +169,10 @@ class FrameOcrParser {
             if (isOtc && !detectedPair.contains("OTC")) {
                 detectedPair = "$detectedPair (OTC)"
             }
+        }
+
+        if (detectedPair == null && lastKnownPair != null) {
+            isOtc = otcRegex.containsMatchIn(lastKnownPair)
         }
 
         // 2. Timeframe detection
@@ -193,15 +191,12 @@ class FrameOcrParser {
         var countdown: String? = null
 
         for (element in elements) {
-
             val text = element.text.trim()
 
             if (!timeframeDetected) {
-
                 val match = timeframeRegex.find(text)
 
                 if (match != null) {
-
                     val value = match.value
                         .uppercase()
                         .replace(" ", "")
@@ -230,12 +225,10 @@ class FrameOcrParser {
             """(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)"""
         )
 
-        val allPrices = mutableListOf<Pair<Double, Rect?>>()
         val rightAxisPrices = mutableListOf<Pair<Double, Rect?>>()
         val rawScalePoints = mutableListOf<PriceScalePoint>()
 
         for (element in elements) {
-
             val box = element.boundingBox
 
             val matches = priceRegex.findAll(
@@ -243,7 +236,6 @@ class FrameOcrParser {
             )
 
             for (match in matches) {
-
                 val value = match.value
                     .replace(",", ".")
                     .toDoubleOrNull()
@@ -253,23 +245,19 @@ class FrameOcrParser {
                     continue
                 }
 
-                allPrices.add(value to box)
-
                 if (box != null) {
-
                     val isRightAxis =
                         box.centerX() >= imageWidth * 0.65f
 
                     val isChartArea =
                         box.centerY() >= imageHeight * 0.10f &&
-                        box.centerY() <= imageHeight * 0.88f
+                            box.centerY() <= imageHeight * 0.88f
 
                     if (isRightAxis) {
                         rightAxisPrices.add(value to box)
                     }
 
                     if (isRightAxis && isChartArea) {
-
                         rawScalePoints.add(
                             PriceScalePoint(
                                 yPixel = box.centerY().toFloat(),
@@ -281,18 +269,20 @@ class FrameOcrParser {
             }
         }
 
-        // Remove duplicate scale readings
+        // 4. Validate price scale points
 
         val sortedTicks = rawScalePoints
+            .filter {
+                it.price.isFinite() &&
+                    it.price > 0.0 &&
+                    it.yPixel.isFinite()
+            }
             .sortedBy { it.yPixel }
             .distinctBy { it.price }
 
-        val validScaleTicks = filterMonotonicScale(
-            ticks = sortedTicks,
-            lastKnownPrice = lastKnownPrice
-        )
+        val validScaleTicks = filterMonotonicScale(sortedTicks)
 
-        // 4. Current price selection
+        // 5. Select current price only from a screen price label
 
         val referencePrice =
             validScaleTicks
@@ -300,10 +290,8 @@ class FrameOcrParser {
                 ?.let { ticks ->
                     ticks.map { it.price }.sorted()[ticks.size / 2]
                 }
-                ?: lastKnownPrice
 
         val filteredRight = rightAxisPrices.filter { item ->
-
             val reference = referencePrice
 
             reference == null ||
@@ -311,39 +299,29 @@ class FrameOcrParser {
         }
 
         val currentPriceFromScreen: Double? =
+            filteredRight
+                .minByOrNull { item ->
+                    val box = item.second
 
-            if (filteredRight.isNotEmpty()) {
+                    abs(
+                        (box?.centerY() ?: imageHeight / 2) -
+                            imageHeight * 0.5
+                    )
+                }
+                ?.first
+                ?.takeIf { it.isFinite() && it > 0.0 }
 
-                filteredRight
-                    .minByOrNull { item ->
-                        val box = item.second
-                        abs(
-                            (box?.centerY() ?: imageHeight / 2) -
-                                imageHeight * 0.5
-                        )
-                    }
-                    ?.first
+        // IMPORTANT:
+        // Never use an ordinary scale tick as the live current price.
+        // A scale tick is not proof of the actual market price.
 
-            } else if (validScaleTicks.isNotEmpty()) {
-
-                validScaleTicks
-                    .minByOrNull {
-                        abs(
-                            it.price -
-                                (referencePrice ?: it.price)
-                        )
-                    }
-                    ?.price
-
-            } else {
-
-                null
-            }
+        val safeLastKnownPrice = lastKnownPrice
+            ?.takeIf { it.isFinite() && it > 0.0 }
 
         val currentPrice =
-            currentPriceFromScreen ?: lastKnownPrice
+            currentPriceFromScreen ?: safeLastKnownPrice
 
-        // 5. OCR clarity calculation
+        // 6. OCR clarity calculation
 
         var clarity = 0.0
 
@@ -367,12 +345,12 @@ class FrameOcrParser {
 
         clarity = clarity.coerceIn(0.0, 1.0)
 
-        // 6. Fallback status
+        // 7. Fallback status
 
         val usedFallback =
             detectedPair == null ||
-            currentPriceFromScreen == null ||
-            validScaleTicks.size < 2
+                currentPriceFromScreen == null ||
+                validScaleTicks.size < 2
 
         return OcrFrameReading(
             pairName = detectedPair
@@ -399,7 +377,6 @@ class FrameOcrParser {
 
     private fun filterMonotonicScale(
         ticks: List<PriceScalePoint>,
-        lastKnownPrice: Double?,
     ): List<PriceScalePoint> {
 
         if (ticks.size <= 1) {
@@ -417,21 +394,10 @@ class FrameOcrParser {
 
         val median = prices[prices.size / 2]
 
-        val anchor =
-            if (
-                lastKnownPrice != null &&
-                lastKnownPrice.isFinite() &&
-                lastKnownPrice > 0.0
-            ) {
-                median
-            } else {
-                median
-            }
-
         val bandFiltered = ticks.filter {
             it.price.isFinite() &&
                 it.price > 0.0 &&
-                abs(it.price - anchor) <= anchor * 0.12
+                abs(it.price - median) <= median * 0.12
         }
 
         if (bandFiltered.size <= 1) {
@@ -441,13 +407,9 @@ class FrameOcrParser {
         val monotonic = mutableListOf<PriceScalePoint>()
 
         for (point in bandFiltered) {
-
             if (monotonic.isEmpty()) {
-
                 monotonic.add(point)
-
             } else {
-
                 val previous = monotonic.last()
 
                 if (
