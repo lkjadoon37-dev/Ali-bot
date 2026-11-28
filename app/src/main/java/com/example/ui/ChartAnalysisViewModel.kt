@@ -207,28 +207,22 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
   }
 
   fun startLiveScreenScan(resultCode: Int, data: Intent) {
-    val intent =
-      Intent(appContext, ScreenAnalyzerService::class.java).apply {
-        action = ScreenAnalyzerService.ACTION_START_SCAN
-        putExtra(ScreenAnalyzerService.EXTRA_RESULT_CODE, resultCode)
-        putExtra(ScreenAnalyzerService.EXTRA_RESULT_DATA, data)
-      }
+    val intent = Intent(appContext, ScreenAnalyzerService::class.java)
+    intent.action = ScreenAnalyzerService.ACTION_START_SCAN
+    intent.putExtra(ScreenAnalyzerService.EXTRA_RESULT_CODE, resultCode)
+    intent.putExtra(ScreenAnalyzerService.EXTRA_RESULT_DATA, data)
     ContextCompat.startForegroundService(appContext, intent)
   }
 
   fun stopLiveScreenScan() {
-    val intent =
-      Intent(appContext, ScreenAnalyzerService::class.java).apply {
-        action = ScreenAnalyzerService.ACTION_STOP_SCAN
-      }
+    val intent = Intent(appContext, ScreenAnalyzerService::class.java)
+    intent.action = ScreenAnalyzerService.ACTION_STOP_SCAN
     appContext.startService(intent)
   }
 
   fun toggleFloatingHud() {
-    val intent =
-      Intent(appContext, ScreenAnalyzerService::class.java).apply {
-        action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
-      }
+    val intent = Intent(appContext, ScreenAnalyzerService::class.java)
+    intent.action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
     appContext.startService(intent)
   }
 
