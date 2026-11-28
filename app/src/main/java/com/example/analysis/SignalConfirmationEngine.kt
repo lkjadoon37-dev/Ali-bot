@@ -13,10 +13,70 @@ import kotlin.math.abs
 object SignalConfirmationEngine {
 
   private const val THRESHOLD_PERCENT = 65
+  private const val MIN_SIGNAL_SECOND = 32
+  private const val MAX_SIGNAL_SECOND = 59
+
+  private var lockedCandleKey: String? = null
+  private var lastSeenSeconds: Int? = null
+  private var lastPairTimeframeKey: String? = null
+  private var candleCounter: Long = 0L
+
+  @Synchronized
+  private fun evaluateSignalWindow(
+    countdownRaw: String?,
+    pairName: String,
+    timeframeLabel: String,
+  ): Pair<Boolean, String> {
+    val pairTfKey = "${pairName.trim().uppercase()}|${timeframeLabel.trim().uppercase()}"
+    if (lastPairTimeframeKey != null && lastPairTimeframeKey != pairTfKey) {
+      candleCounter++
+      lockedCandleKey = null
+      lastSeenSeconds = null
+    }
+    lastPairTimeframeKey = pairTfKey
+
+    val seconds = extractCountdownSeconds(countdownRaw)
+      ?: return Pair(false, "Waiting for candle countdown (59s–32s window)")
+
+    val prevSec = lastSeenSeconds
+    // New 1-minute candle detected when countdown jumps upward (e.g., 02 -> 59)
+    if (prevSec != null && seconds > prevSec + 2) {
+      candleCounter++
+      lockedCandleKey = null
+    }
+    lastSeenSeconds = seconds
+
+    val currentCandleKey = "$pairTfKey#$candleCounter"
+
+    if (lockedCandleKey == currentCandleKey) {
+      return Pair(false, "Signal locked for this candle (${seconds}s left)")
+    }
+
+    if (seconds > MAX_SIGNAL_SECOND) {
+      return Pair(false, "Countdown ${seconds}s above 59s window")
+    }
+
+    if (seconds < MIN_SIGNAL_SECOND) {
+      lockedCandleKey = currentCandleKey
+      return Pair(false, "Window closed below 32s (${seconds}s left) — locked till next candle")
+    }
+
+    return Pair(true, "Window open (${seconds}s left, 59s–32s active)")
+  }
+
+  private fun extractCountdownSeconds(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    val trimmed = raw.trim()
+    val parts = trimmed.split(":")
+    val candidate = if (parts.size == 2) parts[1] else parts[0]
+    val digitsOnly = candidate.filter { it.isDigit() }
+    if (digitsOnly.isEmpty()) return null
+    return digitsOnly.toIntOrNull()?.coerceIn(0, 59)
+  }
 
   /**
-   * Evaluates technical criteria and enforces the >=65% confirmation rule.
-   * Scores below 65%, choppy consolidation, low OCR clarity, or conflicting setups output WAIT.
+   * Evaluates technical criteria and enforces the >=65% confirmation rule
+   * within the 59s–32s candle countdown window.
    */
   fun evaluate(
     candles: List<Candle>,
@@ -189,7 +249,14 @@ object SignalConfirmationEngine {
         else -> dominantRaw.coerceIn(0, 100)
       }
 
-    val finalSignal =
+    val (windowAllowed, windowReason) =
+      evaluateSignalWindow(
+        countdownRaw = ocrReading.candleCountdown,
+        pairName = ocrReading.pairName,
+        timeframeLabel = ocrReading.timeframeLabel,
+      )
+
+    val rawCandidateSignal =
       when {
         cappedConfidence < THRESHOLD_PERCENT -> SignalAction.WAIT
         isBullCandidate && (trendBullish || srScoreBull >= 12) && emaScoreBull >= 9 ->
@@ -197,6 +264,13 @@ object SignalConfirmationEngine {
         !isBullCandidate && (trendBearish || srScoreBear >= 12) && emaScoreBear >= 9 ->
           SignalAction.PUT
         else -> SignalAction.WAIT
+      }
+
+    val finalSignal =
+      if (windowAllowed) {
+        rawCandidateSignal
+      } else {
+        SignalAction.WAIT
       }
 
     val rejectionZone =
@@ -246,6 +320,8 @@ object SignalConfirmationEngine {
           "PUT confirmed at $cappedConfidence% (>=65%): Bearish pressure & rejection$rejectionTag"
         SignalAction.WAIT ->
           when {
+            !windowAllowed ->
+              "WAIT ($cappedConfidence%): $windowReason$rejectionTag"
             !ocrClear ->
               "WAIT ($cappedConfidence%): OCR clarity too low (${(ocrReading.ocrClarityScore * 100).toInt()}%)$rejectionTag"
             isChoppyOrDoji || isSqueezeChop ->
