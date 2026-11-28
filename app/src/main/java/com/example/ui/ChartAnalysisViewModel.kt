@@ -221,9 +221,21 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
   }
 
   fun toggleFloatingHud() {
-    val intent = Intent(appContext, ScreenAnalyzerService::class.java)
-    intent.action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
-    appContext.startService(intent)
+    refreshPermissions()
+    if (!Settings.canDrawOverlays(appContext)) return
+
+    val intent = Intent(appContext, ScreenAnalyzerService::class.java).apply {
+      action = ScreenAnalyzerService.ACTION_TOGGLE_HUD
+    }
+    try {
+      if (scanStatus.value.isScanning) {
+        appContext.startService(intent)
+      } else {
+        ContextCompat.startForegroundService(appContext, intent)
+      }
+    } catch (_: Throwable) {
+      runCatching { appContext.startService(intent) }
+    }
   }
 
   fun runSampleScenario(scenario: SampleScenarioType, triggerAlert: Boolean = true) {
