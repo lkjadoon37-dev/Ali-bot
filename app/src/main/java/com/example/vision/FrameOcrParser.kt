@@ -24,6 +24,12 @@ class FrameOcrParser {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
 
+    private val knownCurrencies = setOf(
+        "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD",
+        "BRL", "MXN", "INR", "TRY", "AED", "SAR", "SGD", "HKD",
+        "CNY", "KRW", "ZAR", "SEK", "NOK", "PLN", "THB", "IDR"
+    )
+
     suspend fun parseBitmap(
         bitmap: Bitmap,
         lastKnownPair: String? = null,
@@ -81,6 +87,43 @@ class FrameOcrParser {
         } ?: emptyList()
     }
 
+    private fun extractCurrencyPairFromText(rawText: String): Pair<String, Boolean>? {
+        val upper = rawText.uppercase()
+        val hasOtc = Regex("""\bOTC\b""").containsMatchIn(upper)
+
+        // Clean common OCR separator mistakes between 3-letter currency codes
+        val cleaned = upper
+            .replace("|", "/")
+            .replace("\\", "/")
+            .replace(Regex("""(?<=[A-Z]{3})\s*[/\-_1lI|]+\s*(?=[A-Z]{3})"""), "/")
+
+        val directMatch = Regex("""\b([A-Z]{3})\s*/\s*([A-Z]{3})\b""").find(cleaned)
+        if (directMatch != null) {
+            val c1 = directMatch.groupValues[1]
+            val c2 = directMatch.groupValues[2]
+            if (c1 != c2 && (c1 in knownCurrencies || c2 in knownCurrencies)) {
+                return ("$c1/$c2") to hasOtc
+            }
+        }
+
+        // Fallback for 6-letter joined pairs like EURUSD or EURJPY
+        val compactLetters = Regex("""[A-Z]{6,}""").findAll(
+            upper.replace(Regex("""\bOTC\b"""), " ")
+        )
+        for (m in compactLetters) {
+            val token = m.value
+            if (token.length >= 6) {
+                val c1 = token.substring(0, 3)
+                val c2 = token.substring(3, 6)
+                if (c1 != c2 && c1 in knownCurrencies && c2 in knownCurrencies) {
+                    return ("$c1/$c2") to hasOtc
+                }
+            }
+        }
+
+        return null
+    }
+
     fun parseElements(
         elements: List<OcrTextElement>,
         imageWidth: Int,
@@ -96,38 +139,24 @@ class FrameOcrParser {
             .filter { it.isNotBlank() }
             .distinct()
 
-        // 1. Currency pair detection (top 45% area first, then anywhere)
-        val pairRegex = Regex(
-            """([A-Z]{3})\s*[/\-\\]?\s*([A-Z]{3})(?:\s*\(?\s*OTC\s*\)?)?""",
-            RegexOption.IGNORE_CASE
-        )
-        val otcRegex = Regex("""\bOTC\b""", RegexOption.IGNORE_CASE)
-
         var detectedPair: String? = null
         var isOtc = false
 
         val sortedByTop = elements.sortedBy { it.boundingBox?.top ?: 0 }
         val searchOrder = sortedByTop.filter {
             val box = it.boundingBox
-            box == null || box.top <= safeHeight * 0.45f
+            box == null || box.top <= safeHeight * 0.50f
         } + sortedByTop.filter {
             val box = it.boundingBox
-            box != null && box.top > safeHeight * 0.45f
+            box != null && box.top > safeHeight * 0.50f
         }
 
         for (element in searchOrder) {
-            val normalized = element.text
-                .uppercase()
-                .replace("0", "O")
-                .replace("|", "/")
-
-            val match = pairRegex.find(normalized) ?: continue
-            val c1 = match.groupValues[1].uppercase()
-            val c2 = match.groupValues[2].uppercase()
-
-            if (c1.length == 3 && c2.length == 3 && c1 != c2) {
-                isOtc = otcRegex.containsMatchIn(normalized)
-                detectedPair = if (isOtc) "$c1/$c2 (OTC)" else "$c1/$c2"
+            val found = extractCurrencyPairFromText(element.text)
+            if (found != null) {
+                val (basePair, otcInLine) = found
+                isOtc = otcInLine
+                detectedPair = if (isOtc) "$basePair (OTC)" else basePair
                 break
             }
         }
@@ -135,16 +164,19 @@ class FrameOcrParser {
         if (detectedPair != null && !isOtc) {
             isOtc = elements.any { el ->
                 val box = el.boundingBox
-                val topOk = box == null || box.top <= safeHeight * 0.35f
-                topOk && otcRegex.containsMatchIn(el.text)
+                val topOk = box == null || box.top <= safeHeight * 0.45f
+                topOk && Regex("""\bOTC\b""", RegexOption.IGNORE_CASE).containsMatchIn(el.text)
             }
             if (isOtc && !detectedPair.contains("OTC")) {
                 detectedPair = "$detectedPair (OTC)"
             }
         }
 
-        if (detectedPair == null && lastKnownPair != null && !lastKnownPair.contains("Fallback", true)) {
-            isOtc = otcRegex.containsMatchIn(lastKnownPair)
+        val cleanLastPair = lastKnownPair
+            ?.takeIf { it.isNotBlank() && !it.contains("Fallback", true) && !it.contains("N/A", true) }
+
+        if (detectedPair == null && cleanLastPair != null) {
+            isOtc = Regex("""\bOTC\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanLastPair)
         }
 
         // 2. Timeframe & countdown detection
@@ -180,7 +212,7 @@ class FrameOcrParser {
             }
         }
 
-        // 3. Price extraction (relaxed X-axis check so prices are not missed)
+        // 3. Price extraction
         val priceRegex = Regex("""(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)""")
 
         val candidatePrices = mutableListOf<Pair<Double, Rect?>>()
@@ -196,9 +228,9 @@ class FrameOcrParser {
                 if (!value.isFinite() || value <= 0.0) continue
 
                 if (box != null) {
-                    val isRightOrChartSide = box.centerX() >= safeWidth * 0.50f
-                    val isChartArea = box.centerY() >= safeHeight * 0.08f &&
-                        box.centerY() <= safeHeight * 0.90f
+                    val isRightOrChartSide = box.centerX() >= safeWidth * 0.45f
+                    val isChartArea = box.centerY() >= safeHeight * 0.06f &&
+                        box.centerY() <= safeHeight * 0.92f
 
                     if (isRightOrChartSide && isChartArea) {
                         candidatePrices.add(value to box)
@@ -256,11 +288,10 @@ class FrameOcrParser {
 
         clarity = clarity.coerceIn(0.0, 1.0)
 
-        // Only mark fallback if neither pair nor live price was read at all
         val usedFallback = (detectedPair == null && currentPriceFromScreen == null)
 
         val effectivePair = detectedPair
-            ?: lastKnownPair?.takeIf { !it.contains("Fallback", true) }
+            ?: cleanLastPair
             ?: if (currentPriceFromScreen != null) "CHART PAIR" else "PAIR N/A (Fallback)"
 
         return OcrFrameReading(
