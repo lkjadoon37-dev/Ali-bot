@@ -1,4 +1,4 @@
-package com.example.quotexm1analyzer
+package com.example.service
 
 import android.app.Activity
 import android.app.Notification
@@ -31,6 +31,8 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
+import com.example.quotexm1analyzer.MainActivity
+import com.example.quotexm1analyzer.R
 
 class ScreenAnalyzerService : Service() {
 
@@ -144,7 +146,7 @@ class ScreenAnalyzerService : Service() {
         val density = metrics.densityDpi
 
         val thread = HandlerThread("QuotexFrameCaptureThread").apply { start() }
-        val handler = Handler(thread.Looper)
+        val handler = Handler(thread.looper)
         captureThread = thread
         captureHandler = handler
 
@@ -166,7 +168,6 @@ class ScreenAnalyzerService : Service() {
         frameCount = 0
         lastProcessTimeMs = 0L
 
-        // Show HUD immediately without waiting for app usage stats
         showHudOverlay()
         updateHudText("LIVE SCANNING", "0 frames", "ANALYZING CHART...")
 
@@ -217,7 +218,6 @@ class ScreenAnalyzerService : Service() {
         frameCount += 1
         val currentFrames = frameCount
 
-        // Hook your real chart / EMA / Bollinger / volume analyzer here
         mainHandler.post {
             if (isScanning) {
                 updateHudText(
@@ -268,7 +268,6 @@ class ScreenAnalyzerService : Service() {
             stopScanningInternal()
         }
 
-        // Allow dragging the HUD around the screen
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
