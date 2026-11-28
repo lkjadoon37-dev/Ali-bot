@@ -27,7 +27,7 @@ class FrameOcrParser {
     private val knownCurrencies = setOf(
         "USD", "EUR", "GBP", "JPY", "AUD", "CAD", "CHF", "NZD",
         "BRL", "MXN", "INR", "TRY", "AED", "SAR", "SGD", "HKD",
-        "CNY", "KRW", "ZAR", "SEK", "NOK", "PLN", "THB", "IDR"
+        "CNY", "KRW", "ZAR", "SEK", "NOK", "PLN", "THB", "IDR", "ARS"
     )
 
     suspend fun parseBitmap(
@@ -91,7 +91,6 @@ class FrameOcrParser {
         val upper = rawText.uppercase()
         val hasOtc = Regex("""\bOTC\b""").containsMatchIn(upper)
 
-        // Clean common OCR separator mistakes between 3-letter currency codes
         val cleaned = upper
             .replace("|", "/")
             .replace("\\", "/")
@@ -106,7 +105,6 @@ class FrameOcrParser {
             }
         }
 
-        // Fallback for 6-letter joined pairs like EURUSD or EURJPY
         val compactLetters = Regex("""[A-Z]{6,}""").findAll(
             upper.replace(Regex("""\bOTC\b"""), " ")
         )
@@ -173,7 +171,12 @@ class FrameOcrParser {
         }
 
         val cleanLastPair = lastKnownPair
-            ?.takeIf { it.isNotBlank() && !it.contains("Fallback", true) && !it.contains("N/A", true) }
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.contains("Fallback", true) &&
+                    !it.contains("N/A", true) &&
+                    !it.contains("CHART PAIR", true)
+            }
 
         if (detectedPair == null && cleanLastPair != null) {
             isOtc = Regex("""\bOTC\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanLastPair)
@@ -212,7 +215,7 @@ class FrameOcrParser {
             }
         }
 
-        // 3. Price extraction
+        // 3. Price extraction — صرف دائیں طرف کی price axis سے قیمت لیں
         val priceRegex = Regex("""(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)""")
 
         val candidatePrices = mutableListOf<Pair<Double, Rect?>>()
@@ -228,11 +231,11 @@ class FrameOcrParser {
                 if (!value.isFinite() || value <= 0.0) continue
 
                 if (box != null) {
-                    val isRightOrChartSide = box.centerX() >= safeWidth * 0.45f
-                    val isChartArea = box.centerY() >= safeHeight * 0.06f &&
-                        box.centerY() <= safeHeight * 0.92f
+                    val isRightPriceAxis = box.centerX() >= safeWidth * 0.75f
+                    val isChartArea = box.centerY() >= safeHeight * 0.08f &&
+                        box.centerY() <= safeHeight * 0.85f
 
-                    if (isRightOrChartSide && isChartArea) {
+                    if (isRightPriceAxis && isChartArea) {
                         candidatePrices.add(value to box)
                         rawScalePoints.add(
                             PriceScalePoint(
@@ -241,8 +244,6 @@ class FrameOcrParser {
                             )
                         )
                     }
-                } else {
-                    candidatePrices.add(value to null)
                 }
             }
         }
@@ -254,14 +255,14 @@ class FrameOcrParser {
 
         val validScaleTicks = filterMonotonicScale(sortedTicks)
 
-        // 4. Current price selection
+        // 4. Current price selection — صرف اسکرین پر پڑھی گئی قیمت لیں، فرضی/پرانی fallback نہیں
         val referencePrice = validScaleTicks
             .takeIf { it.isNotEmpty() }
             ?.let { ticks -> ticks.map { it.price }.sorted()[ticks.size / 2] }
 
         val filteredPrices = candidatePrices.filter { item ->
             val ref = referencePrice
-            ref == null || abs(item.first - ref) <= ref * 0.25
+            ref == null || abs(item.first - ref) <= ref * 0.15
         }
 
         val currentPriceFromScreen: Double? = filteredPrices
@@ -272,15 +273,12 @@ class FrameOcrParser {
             ?.first
             ?.takeIf { it.isFinite() && it > 0.0 }
 
-        val safeLastKnownPrice = lastKnownPrice?.takeIf { it.isFinite() && it > 0.0 }
-        val currentPrice = currentPriceFromScreen ?: safeLastKnownPrice
-
         // 5. Clarity calculation
         var clarity = 0.0
         if (detectedPair != null) clarity += 0.35
-        if (currentPriceFromScreen != null) clarity += 0.30
+        if (currentPriceFromScreen != null) clarity += 0.35
         if (validScaleTicks.size >= 2) {
-            clarity += 0.20
+            clarity += 0.15
         } else if (validScaleTicks.size == 1 || currentPriceFromScreen != null) {
             clarity += 0.10
         }
@@ -292,12 +290,12 @@ class FrameOcrParser {
 
         val effectivePair = detectedPair
             ?: cleanLastPair
-            ?: if (currentPriceFromScreen != null) "CHART PAIR" else "PAIR N/A (Fallback)"
+            ?: if (currentPriceFromScreen != null) "QUOTEX M1" else "WAITING CHART"
 
         return OcrFrameReading(
             pairName = effectivePair,
             isOtc = isOtc,
-            currentPrice = currentPrice,
+            currentPrice = currentPriceFromScreen,
             timeframeLabel = timeframe,
             candleCountdown = countdown,
             scalePoints = validScaleTicks,
@@ -323,7 +321,7 @@ class FrameOcrParser {
         val bandFiltered = ticks.filter {
             it.price.isFinite() &&
                 it.price > 0.0 &&
-                abs(it.price - median) <= median * 0.25
+                abs(it.price - median) <= median * 0.15
         }
 
         if (bandFiltered.size <= 1) return bandFiltered
