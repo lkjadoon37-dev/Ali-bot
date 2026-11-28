@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -29,6 +30,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
@@ -39,6 +41,12 @@ class ScreenAnalyzerService : Service() {
     companion object {
         const val ACTION_START = "com.example.action.START_SCAN"
         const val ACTION_STOP = "com.example.action.STOP_SCAN"
+
+        const val ACTION_START_SCAN = "com.example.action.START_SCAN"
+        const val ACTION_STOP_SCAN = "com.example.action.STOP_SCAN"
+        const val ACTION_TOGGLE_HUD = "com.example.action.TOGGLE_HUD"
+        const val ACTION_HIDE_HUD = "com.example.action.HIDE_HUD"
+
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 
@@ -84,11 +92,23 @@ class ScreenAnalyzerService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> {
+            ACTION_STOP, ACTION_STOP_SCAN -> {
                 stopScanningInternal()
                 return START_NOT_STICKY
             }
-            ACTION_START, null -> {
+            ACTION_TOGGLE_HUD -> {
+                if (hudView?.visibility == View.VISIBLE) {
+                    hudView?.visibility = View.GONE
+                } else {
+                    showHudOverlay()
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_HIDE_HUD -> {
+                hudView?.visibility = View.GONE
+                return START_NOT_STICKY
+            }
+            ACTION_START, ACTION_START_SCAN, null -> {
                 val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
                     ?: Activity.RESULT_CANCELED
                 val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -190,7 +210,7 @@ class ScreenAnalyzerService : Service() {
         }, handler)
     }
 
-    private fun imageToBitmap(image: android.media.Image, width: Int, height: Int): Bitmap? {
+    private fun imageToBitmap(image: Image, width: Int, height: Int): Bitmap? {
         val plane = image.planes.firstOrNull() ?: return null
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
@@ -255,18 +275,8 @@ class ScreenAnalyzerService : Service() {
             y = 180
         }
 
-        val container = try {
-            LayoutInflater.from(this).inflate(R.layout.overlay_hud, null)
-        } catch (_: Exception) {
-            createFallbackHudView()
-        }
-
-        tvStatus = container.findViewById(R.id.tvHudStatus)
-        tvFrames = container.findViewById(R.id.tvHudFrames)
-        tvSignal = container.findViewById(R.id.tvHudSignal)
-        container.findViewById<View>(R.id.btnHudClose)?.setOnClickListener {
-            stopScanningInternal()
-        }
+        val container = inflateHudSafely()
+        bindHudViews(container)
 
         var initialX = 0
         var initialY = 0
@@ -303,36 +313,67 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
+    private fun inflateHudSafely(): View {
+        val layoutResId = resources.getIdentifier("overlay_hud", "layout", packageName)
+        if (layoutResId != 0) {
+            try {
+                return LayoutInflater.from(this).inflate(layoutResId, null)
+            } catch (_: Exception) {
+            }
+        }
+        return createFallbackHudView()
+    }
+
+    private fun bindHudViews(container: View) {
+        val statusId = resources.getIdentifier("tvHudStatus", "id", packageName)
+        val framesId = resources.getIdentifier("tvHudFrames", "id", packageName)
+        val signalId = resources.getIdentifier("tvHudSignal", "id", packageName)
+        val closeId = resources.getIdentifier("btnHudClose", "id", packageName)
+
+        tvStatus = if (statusId != 0) container.findViewById(statusId) else container.findViewWithTag("tvHudStatus")
+        tvFrames = if (framesId != 0) container.findViewById(framesId) else container.findViewWithTag("tvHudFrames")
+        tvSignal = if (signalId != 0) container.findViewById(signalId) else container.findViewWithTag("tvHudSignal")
+
+        val closeView: View? = if (closeId != 0) {
+            container.findViewById(closeId)
+        } else {
+            container.findViewWithTag("btnHudClose")
+        }
+        closeView?.setOnClickListener {
+            stopScanningInternal()
+        }
+    }
+
     private fun createFallbackHudView(): View {
-        val root = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(24, 18, 24, 18)
             setBackgroundColor(0xD9101820.toInt())
         }
 
         val statusView = TextView(this).apply {
-            id = R.id.tvHudStatus
+            tag = "tvHudStatus"
             setTextColor(0xFF00E676.toInt())
             textSize = 12f
             text = "LIVE SCANNING"
         }
 
         val framesView = TextView(this).apply {
-            id = R.id.tvHudFrames
+            tag = "tvHudFrames"
             setTextColor(0xFFFFFFFF.toInt())
             textSize = 12f
             text = "0 frames"
         }
 
         val signalView = TextView(this).apply {
-            id = R.id.tvHudSignal
+            tag = "tvHudSignal"
             setTextColor(0xFFFFD54F.toInt())
             textSize = 12f
             text = "WATCHING M1 CHART"
         }
 
         val closeBtn = ImageButton(this).apply {
-            id = R.id.btnHudClose
+            tag = "btnHudClose"
             contentDescription = "Stop scan"
             setBackgroundColor(0x00000000)
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
@@ -437,7 +478,7 @@ class ScreenAnalyzerService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("QuotexM1Analyzer")
             .setContentText(contentText)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build()
