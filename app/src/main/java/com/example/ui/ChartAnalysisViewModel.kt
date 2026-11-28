@@ -84,9 +84,6 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
       }
     }
     refreshPermissions()
-    if (latestResult.value == null) {
-      runSampleScenario(SampleScenarioType.BULLISH_SUPPORT_BOUNCE, triggerAlert = false)
-    }
   }
 
   fun refreshPermissions() {
@@ -155,6 +152,10 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
     viewModelScope.launch {
       _isAnalyzingFrame.value = true
       try {
+        if (mode == AnalyzerMode.LIVE_SCREEN_SCAN && !scanStatus.value.isScanning) {
+          return@launch
+        }
+
         val result =
           withContext(Dispatchers.Default) {
             val ocrReading = extractAssetAndPriceWithMlKit(bitmap)
@@ -165,19 +166,23 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
                 fallbackAnchorPrice = ocrReading.currentPrice,
               )
 
-            if (vision.candles.size >= 12) {
+            if (vision.candles.size >= 8 && !vision.priceIsNormalizedFallback) {
               signalEngine
                 .evaluateFrame(
                   candles = vision.candles,
                   ocrReading = ocrReading,
                   mode = if (ocrReading.usedFallback) AnalyzerMode.OCR_FALLBACK else mode,
-                  priceIsNormalizedFallback = vision.priceIsNormalizedFallback,
+                  priceIsNormalizedFallback = false,
                 )
                 .copy(previewBitmap = bitmap)
             } else {
               pipeline.analyzeCapturedBitmap(bitmap)
             }
           }
+
+        if (mode == AnalyzerMode.LIVE_SCREEN_SCAN && !scanStatus.value.isScanning) {
+          return@launch
+        }
 
         val dispatch =
           if (triggerAlert) {
@@ -263,16 +268,22 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
       try {
         val bitmap = withContext(Dispatchers.IO) { decodeBitmapFromUri(uri) }
         if (bitmap != null) {
-          val ocr = extractAssetAndPriceWithMlKit(bitmap, lastKnownPair = null, lastKnownPrice = null)
-          _latestOcrReading.value = ocr
-          val result = withContext(Dispatchers.Default) { pipeline.analyzeCapturedBitmap(bitmap) }
-          val dispatch = notificationManager.maybeNotifySignal(result, settings.value)
-          AnalyzerStateHolder.recordResult(
-            result = result,
-            notificationSent = dispatch.notificationSent,
-            suppressedByCooldown = dispatch.suppressedByCooldown,
-            incrementFrameCount = false,
-          )
+          try {
+            val ocr = extractAssetAndPriceWithMlKit(bitmap, lastKnownPair = null, lastKnownPrice = null)
+            _latestOcrReading.value = ocr
+            val result = withContext(Dispatchers.Default) { pipeline.analyzeCapturedBitmap(bitmap) }
+            val dispatch = notificationManager.maybeNotifySignal(result, settings.value)
+            AnalyzerStateHolder.recordResult(
+              result = result,
+              notificationSent = dispatch.notificationSent,
+              suppressedByCooldown = dispatch.suppressedByCooldown,
+              incrementFrameCount = false,
+            )
+          } finally {
+            if (!bitmap.isRecycled) {
+              bitmap.recycle()
+            }
+          }
         }
       } finally {
         _isAnalyzingFrame.value = false
