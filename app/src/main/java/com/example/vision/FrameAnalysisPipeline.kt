@@ -8,7 +8,6 @@ import com.example.model.Candle
 import com.example.model.OcrFrameReading
 import com.example.model.SampleScenarioType
 import com.example.model.SignalAnalysisResult
-import kotlin.math.abs
 
 class FrameAnalysisPipeline(
     private val ocrParser: FrameOcrParser = FrameOcrParser(),
@@ -69,7 +68,6 @@ class FrameAnalysisPipeline(
 
         // STEP 1: OCR
         val ocrReading = try {
-
             ocrParser.parseBitmap(
                 bitmap = bitmap,
                 lastKnownPair = if (
@@ -79,9 +77,7 @@ class FrameAnalysisPipeline(
                     mode == AnalyzerMode.LIVE_SCREEN_SCAN
                 ) lastKnownPrice else null
             )
-
         } catch (_: Exception) {
-
             OcrFrameReading(
                 pairName = lastKnownPair ?: "OCR UNAVAILABLE",
                 isOtc = false,
@@ -109,43 +105,37 @@ class FrameAnalysisPipeline(
 
         // STEP 2: Candle extraction
         val visionResult = try {
-
             visionExtractor.extractCandles(
                 bitmap = bitmap,
                 scalePoints = ocrReading.scalePoints,
                 fallbackAnchorPrice = ocrReading.currentPrice
             )
-
         } catch (_: Exception) {
-
             VisionExtractionResult(
                 candles = emptyList(),
                 priceIsNormalizedFallback = true
             )
         }
 
-        // STEP 3: Select reliable candle data
         val extractedCandles = visionResult.candles
 
         val sampleMode =
             mode == AnalyzerMode.SAMPLE_SCENARIO
 
         val candlesToAnalyze: List<Candle>
-
         var insufficientData = false
 
+        // STEP 3: Select candle data
         when {
 
-            // Sample scenarios use their supplied reference candles
+            // Sample scenarios use supplied reference candles
             fallbackCandles != null &&
                 (sampleMode || mode == AnalyzerMode.OCR_FALLBACK) -> {
-
                 candlesToAnalyze = fallbackCandles
             }
 
-            // Real screen data
+            // Use only candles extracted from this actual frame
             extractedCandles.size >= 12 -> {
-
                 candlesToAnalyze = extractedCandles
 
                 if (mode == AnalyzerMode.LIVE_SCREEN_SCAN) {
@@ -153,17 +143,8 @@ class FrameAnalysisPipeline(
                 }
             }
 
-            // Not enough candles: use previously captured real data
-            mode == AnalyzerMode.LIVE_SCREEN_SCAN &&
-                rollingLiveCandles.size >= 12 -> {
-
-                candlesToAnalyze = rollingLiveCandles.toList()
-                insufficientData = true
-            }
-
-            // Never manufacture candles to create a trading signal
+            // Do not reuse old candles for a new live signal
             else -> {
-
                 insufficientData = true
 
                 candlesToAnalyze =
@@ -177,12 +158,11 @@ class FrameAnalysisPipeline(
             }
         }
 
-        // STEP 4: Validate OCR and extraction
+        // STEP 4: Validate current frame data
         val effectiveOcr = if (
             insufficientData ||
-            visionResult.candles.isEmpty()
+            extractedCandles.isEmpty()
         ) {
-
             ocrReading.copy(
                 ocrClarityScore = minOf(
                     ocrReading.ocrClarityScore,
@@ -190,12 +170,11 @@ class FrameAnalysisPipeline(
                 ),
                 usedFallback = true
             )
-
         } else {
             ocrReading
         }
 
-        // STEP 5: Force fallback mode when data is unreliable
+        // STEP 5: Mark unreliable data as fallback
         val effectiveMode = if (
             insufficientData ||
             effectiveOcr.usedFallback
@@ -205,7 +184,7 @@ class FrameAnalysisPipeline(
             mode
         }
 
-        // STEP 6: Signal calculation
+        // STEP 6: Calculate signal
         val result = signalEngine.evaluateFrame(
             candles = candlesToAnalyze,
             ocrReading = effectiveOcr,
@@ -221,32 +200,26 @@ class FrameAnalysisPipeline(
         )
     }
 
-    // Keep only actual extracted candles
     private fun updateRollingBuffer(
         newCandles: List<Candle>
     ) {
-
         rollingLiveCandles.clear()
-
         rollingLiveCandles.addAll(
             newCandles.takeLast(32)
         )
     }
 
-    // Neutral fallback is explicitly marked as synthetic
     private fun buildNeutralFallbackSeries(
         anchor: Double
     ): List<Candle> {
 
-        val safeAnchor =
-            anchor.takeIf {
-                it.isFinite() && it > 0.0
-            } ?: 1.0850
+        val safeAnchor = anchor.takeIf {
+            it.isFinite() && it > 0.0
+        } ?: 1.0850
 
         val step = safeAnchor * 0.0002
 
         return (0 until 22).map { index ->
-
             Candle(
                 index = index,
                 open = safeAnchor,
