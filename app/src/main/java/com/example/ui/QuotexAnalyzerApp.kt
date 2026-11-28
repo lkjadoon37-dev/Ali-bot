@@ -68,6 +68,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.service.ScreenAnalyzerService
 import com.example.ui.screens.FrameLabScreen
 import com.example.ui.screens.LiveDashboardScreen
 import com.example.ui.screens.SetupAndSettingsScreen
@@ -103,11 +104,18 @@ fun QuotexAnalyzerApp(
   val permissions by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
   val isAnalyzing by viewModel.isAnalyzingFrame.collectAsStateWithLifecycle()
 
-  // Refresh permissions whenever returning from Android System Settings
+  // اپنی analyzer app میں واپس آنے پر permissions ریفریش کریں اور HUD چھپائیں
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissions()
+        runCatching {
+          context.startService(
+            Intent(context, ScreenAnalyzerService::class.java).apply {
+              action = ScreenAnalyzerService.ACTION_HIDE_HUD
+            }
+          )
+        }
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
