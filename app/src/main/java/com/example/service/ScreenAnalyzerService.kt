@@ -1,322 +1,351 @@
-package com.example.service
+package com.example.analysis
 
-import android.app.Activity
-import android.app.NotificationManager
-import android.app.Service
-import android.content.Context
-import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
-import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.Image
-import android.media.ImageReader
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
-import android.os.Build
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.IBinder
-import android.util.DisplayMetrics
-import android.view.WindowManager
-import com.example.data.AnalyzerStateHolder
-import com.example.vision.FrameAnalysisPipeline
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
+import com.example.model.AnalyzerMode
+import com.example.model.Candle
+import com.example.model.CandlestickPattern
+import com.example.model.CriterionEvaluation
+import com.example.model.OcrFrameReading
+import com.example.model.SignalAction
+import com.example.model.SignalAnalysisResult
+import com.example.model.TrendDirection
+import kotlin.math.abs
 
-class ScreenAnalyzerService : Service() {
+object SignalConfirmationEngine {
 
-  companion object {
-    const val ACTION_START_SCAN = "com.example.action.START_SCAN"
-    const val ACTION_STOP_SCAN = "com.example.action.STOP_SCAN"
-    const val ACTION_TOGGLE_HUD = "com.example.action.TOGGLE_HUD"
-    const val ACTION_SHOW_HUD_ONLY = "com.example.action.SHOW_HUD_ONLY"
+  private const val THRESHOLD_PERCENT = 65
+  private const val MIN_SIGNAL_SECOND = 32
+  private const val MAX_SIGNAL_SECOND = 59
 
-    const val EXTRA_RESULT_CODE = "extra_result_code"
-    const val EXTRA_RESULT_DATA = "extra_result_data"
-  }
+  private var lockedCandleKey: String? = null
+  private var lastSeenSeconds: Int? = null
+  private var candleCounter: Long = 0L
 
-  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-  private val pipeline = FrameAnalysisPipeline()
+  @Synchronized
+  private fun isWithinSignalWindowAndUnlocked(
+    countdownRaw: String?,
+    pairName: String,
+    timeframeLabel: String,
+  ): Pair<Boolean, String> {
+    val seconds = extractCountdownSeconds(countdownRaw)
+      ?: return Pair(false, "Waiting for valid candle countdown (59s–32s window)")
 
-  private lateinit var notificationManagerHelper: SignalNotificationManager
-  private lateinit var hudController: FloatingHudController
+    val prevSec = lastSeenSeconds
+    // Detect new 1-minute candle when countdown jumps upward (e.g., 02 -> 59)
+    if (prevSec != null && seconds > prevSec + 2) {
+      candleCounter++
+      lockedCandleKey = null
+    }
+    lastSeenSeconds = seconds
 
-  private var mediaProjection: MediaProjection? = null
-  private var virtualDisplay: VirtualDisplay? = null
-  private var imageReader: ImageReader? = null
-  private var captureThread: HandlerThread? = null
-  private var captureHandler: Handler? = null
-  private var scanLoopJob: Job? = null
+    val currentCandleKey = "$pairName|$timeframeLabel|$candleCounter"
 
-  private val projectionCallback =
-    object : MediaProjection.Callback() {
-      override fun onStop() {
-        stopProjectionResources()
-        AnalyzerStateHolder.updateScanStatus {
-          it.copy(isScanning = false, statusMessage = "Screen capture stopped by system")
-        }
-        stopSelf()
-      }
+    if (lockedCandleKey == currentCandleKey) {
+      return Pair(false, "Signal locked for current candle (${seconds}s remaining)")
     }
 
-  override fun onCreate() {
-    super.onCreate()
-    notificationManagerHelper = SignalNotificationManager(this)
-    hudController =
-      FloatingHudController(
-        context = this,
-        onRequestStopScan = {
-          stopProjectionResources()
-          hudController.hide()
-          stopSelf()
-        },
-      )
-  }
-
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    when (intent?.action) {
-      ACTION_STOP_SCAN -> {
-        stopProjectionResources()
-        hudController.hide()
-        AnalyzerStateHolder.updateScanStatus {
-          it.copy(isScanning = false, statusMessage = "Live scan stopped")
-        }
-        stopSelf()
-        return START_NOT_STICKY
-      }
-
-      ACTION_TOGGLE_HUD -> {
-        if (hudController.isShowing()) {
-          hudController.hide()
-        } else {
-          hudController.show()
-        }
-        return START_STICKY
-      }
-
-      ACTION_SHOW_HUD_ONLY -> {
-        hudController.show()
-        return START_STICKY
-      }
-
-      ACTION_START_SCAN -> {
-        val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-        val resultData: Intent? =
-          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-          } else {
-            @Suppress("DEPRECATION")
-            intent.getParcelableExtra(EXTRA_RESULT_DATA)
-          }
-
-        if (resultCode != Activity.RESULT_OK || resultData == null) {
-          AnalyzerStateHolder.updateScanStatus {
-            it.copy(isScanning = false, statusMessage = "Screen capture permission denied")
-          }
-          stopSelf()
-          return START_NOT_STICKY
-        }
-
-        startForegroundProjectionService()
-        startMediaProjectionCapture(resultCode, resultData)
-        return START_STICKY
-      }
-    }
-    return START_NOT_STICKY
-  }
-
-  private fun startForegroundProjectionService() {
-    val notification = notificationManagerHelper.buildForegroundNotification()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(
-        SignalNotificationManager.SERVICE_NOTIFICATION_ID,
-        notification,
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
-      )
-    } else {
-      startForeground(SignalNotificationManager.SERVICE_NOTIFICATION_ID, notification)
-    }
-  }
-
-  private fun startMediaProjectionCapture(resultCode: Int, data: Intent) {
-    stopProjectionResources()
-
-    val projectionManager =
-      getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-    val projection = projectionManager.getMediaProjection(resultCode, data)
-    if (projection == null) {
-      AnalyzerStateHolder.updateScanStatus {
-        it.copy(isScanning = false, statusMessage = "Unable to initialize MediaProjection")
-      }
-      stopSelf()
-      return
+    if (seconds > MAX_SIGNAL_SECOND) {
+      return Pair(false, "Countdown ${seconds}s above 59s window")
     }
 
-    mediaProjection = projection
-    val thread = HandlerThread("QuotexScreenCapture").apply { start() }
-    captureThread = thread
-    val handler = Handler(thread.looper)
-    captureHandler = handler
+    if (seconds < MIN_SIGNAL_SECOND) {
+      // Lock this candle once countdown goes below 32 seconds
+      lockedCandleKey = currentCandleKey
+      return Pair(false, "Signal window closed below 32s (${seconds}s left) — locked till next candle")
+    }
 
-    projection.registerCallback(projectionCallback, handler)
+    return Pair(true, "Window open (${seconds}s remaining, 59s–32s active)")
+  }
 
-    val (width, height, densityDpi) = computeCaptureDimensions()
-    val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-    imageReader = reader
+  private fun extractCountdownSeconds(raw: String?): Int? {
+    if (raw.isNullOrBlank()) return null
+    val trimmed = raw.trim()
+    // Supports formats like "00:45", "45s", "45"
+    val parts = trimmed.split(":")
+    val candidate = if (parts.size == 2) parts[1] else parts[0]
+    val digitsOnly = candidate.filter { it.isDigit() }
+    if (digitsOnly.isEmpty()) return null
+    val value = digitsOnly.toIntOrNull() ?: return null
+    return value.coerceIn(0, 59)
+  }
 
-    virtualDisplay =
-      projection.createVirtualDisplay(
-        "QuotexM1AnalyzerDisplay",
-        width,
-        height,
-        densityDpi,
-        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-        reader.surface,
-        null,
-        handler,
+  fun evaluate(
+    candles: List<Candle>,
+    ocrReading: OcrFrameReading,
+    mode: AnalyzerMode,
+    priceIsNormalizedFallback: Boolean,
+    timestampMs: Long = System.currentTimeMillis(),
+  ): SignalAnalysisResult {
+    require(candles.isNotEmpty()) { "At least 1 candle is required for signal evaluation" }
+
+    val indicators = TechnicalIndicatorEngine.analyze(candles)
+    val currentPrice = ocrReading.currentPrice ?: candles.last().close
+    val srSummary = SupportResistanceDetector.detectZones(candles, currentPrice, indicators.atr)
+    val pattern = PriceActionAnalyzer.detectPattern(candles)
+    val wickRejection = PriceActionAnalyzer.analyzeWickRejection(candles, srSummary, indicators.atr)
+    val trend =
+      PriceActionAnalyzer.detectTrend(
+        candles = candles,
+        ema9 = indicators.currentEma9,
+        prevEma9 = indicators.previousEma9,
+        ema21 = indicators.currentEma21,
+        prevEma21 = indicators.previousEma21,
+        atr = indicators.atr,
       )
 
-    if (AnalyzerStateHolder.settings.value.hudEnabled && hudController.canDrawOverlay()) {
-      serviceScope.launch(Dispatchers.Main) { hudController.show() }
-    }
+    val lastCandle = candles.last()
+    val prevCandle = if (candles.size >= 2) candles[candles.size - 2] else lastCandle
 
-    AnalyzerStateHolder.updateScanStatus {
-      it.copy(isScanning = true, statusMessage = "Live MediaProjection scanning active")
-    }
+    // 1. Trend Structure (Max 15)
+    val trendBullish = trend == TrendDirection.BULLISH
+    val trendBearish = trend == TrendDirection.BEARISH
+    val trendScoreBull = if (trendBullish) 15 else 0
+    val trendScoreBear = if (trendBearish) 15 else 0
 
-    startAnalysisLoop(reader)
-  }
+    // 2. EMA 9 / EMA 21 Alignment & Momentum Crossover (Max 20)
+    val freshBullCross =
+      indicators.previousEma9 <= indicators.previousEma21 &&
+        indicators.currentEma9 > indicators.currentEma21
+    val emaBullAligned =
+      indicators.currentEma9 > indicators.currentEma21 &&
+        indicators.currentEma9 > indicators.previousEma9 &&
+        indicators.currentEma21 >= indicators.previousEma21 &&
+        lastCandle.close > indicators.currentEma21
 
-  private fun startAnalysisLoop(reader: ImageReader) {
-    scanLoopJob?.cancel()
-    scanLoopJob =
-      serviceScope.launch {
-        while (isActive) {
-          val settings = AnalyzerStateHolder.settings.value
-          val frameBitmap = acquireLatestBitmap(reader)
-          if (frameBitmap != null) {
-            try {
-              val result = pipeline.analyzeLiveBitmap(frameBitmap)
-              val dispatch =
-                notificationManagerHelper.maybeNotifySignal(
-                  result = result,
-                  settings = settings,
-                )
-              AnalyzerStateHolder.recordResult(
-                result = result,
-                notificationSent = dispatch.notificationSent,
-                suppressedByCooldown = dispatch.suppressedByCooldown,
-                incrementFrameCount = true,
-              )
-              updateForegroundSummary(
-                "${result.pairName} • ${result.signal.label} (${result.confidencePercent}%)"
-              )
-            } catch (_: Throwable) {
-              // Keep service resilient on transient frame read failures
-            }
-          }
-          delay(settings.scanIntervalMs.coerceIn(600L, 4000L))
-        }
+    val freshBearCross =
+      indicators.previousEma9 >= indicators.previousEma21 &&
+        indicators.currentEma9 < indicators.currentEma21
+    val emaBearAligned =
+      indicators.currentEma9 < indicators.currentEma21 &&
+        indicators.currentEma9 < indicators.previousEma9 &&
+        indicators.currentEma21 <= indicators.previousEma21 &&
+        lastCandle.close < indicators.currentEma21
+
+    val emaScoreBull =
+      when {
+        freshBullCross && emaBullAligned -> 20
+        emaBullAligned -> 17
+        indicators.currentEma9 > indicators.currentEma21 -> 9
+        else -> 0
       }
-  }
+    val emaScoreBear =
+      when {
+        freshBearCross && emaBearAligned -> 20
+        emaBearAligned -> 17
+        indicators.currentEma9 < indicators.currentEma21 -> 9
+        else -> 0
+      }
 
-  private fun acquireLatestBitmap(reader: ImageReader): Bitmap? {
-    var image: Image? = null
-    return try {
-      image = reader.acquireLatestImage() ?: return null
-      val plane = image.planes.firstOrNull() ?: return null
-      val buffer = plane.buffer
-      val pixelStride = plane.pixelStride
-      val rowStride = plane.rowStride
-      val rowPadding = rowStride - pixelStride * image.width
+    // 3. Bollinger Bands Middle Line & Band Interaction (Max 15)
+    val bb = indicators.bollinger
+    val reclaimedMidUp =
+      prevCandle.close <= indicators.bbMiddleSeries.getOrElse(candles.lastIndex - 1) { bb.middle } &&
+        lastCandle.close > bb.middle
+    val holdingAboveMid = lastCandle.close > bb.middle && bb.percentB in 0.48..0.88
+    val bouncedLowerBand =
+      lastCandle.low <= bb.lower * 1.0005 && lastCandle.close > bb.lower && lastCandle.isBullish
 
-      val rawBitmap =
-        Bitmap.createBitmap(
-          image.width + rowPadding / pixelStride,
-          image.height,
-          Bitmap.Config.ARGB_8888,
-        )
-      rawBitmap.copyPixelsFromBuffer(buffer)
+    val brokeMidDown =
+      prevCandle.close >= indicators.bbMiddleSeries.getOrElse(candles.lastIndex - 1) { bb.middle } &&
+        lastCandle.close < bb.middle
+    val holdingBelowMid = lastCandle.close < bb.middle && bb.percentB in 0.12..0.52
+    val rejectedUpperBand =
+      lastCandle.high >= bb.upper * 0.9995 && lastCandle.close < bb.upper && !lastCandle.isBullish
 
-      if (rowPadding == 0) {
-        rawBitmap
+    val bbScoreBull =
+      when {
+        reclaimedMidUp || bouncedLowerBand -> 15
+        holdingAboveMid -> 12
+        lastCandle.close > bb.middle -> 7
+        else -> 0
+      }
+    val bbScoreBear =
+      when {
+        brokeMidDown || rejectedUpperBand -> 15
+        holdingBelowMid -> 12
+        lastCandle.close < bb.middle -> 7
+        else -> 0
+      }
+
+    // 4. Support / Resistance Proximity + Wick Rejection (Max 20)
+    val srScoreBull =
+      when {
+        wickRejection.hasBullishLowerWick && wickRejection.nearSupportZone != null -> 20
+        wickRejection.nearSupportZone != null && lastCandle.isBullish -> 12
+        wickRejection.nearSupportZone != null -> 8
+        else -> 0
+      }
+    val srScoreBear =
+      when {
+        wickRejection.hasBearishUpperWick && wickRejection.nearResistanceZone != null -> 20
+        wickRejection.nearResistanceZone != null && !lastCandle.isBullish -> 12
+        wickRejection.nearResistanceZone != null -> 8
+        else -> 0
+      }
+
+    // 5. Candlestick Pattern Confirmation (Max 12)
+    val patternScoreBull =
+      when (pattern) {
+        CandlestickPattern.HAMMER, CandlestickPattern.BULLISH_ENGULFING -> 12
+        CandlestickPattern.BULLISH_MOMENTUM -> 10
+        CandlestickPattern.NEUTRAL -> if (lastCandle.isBullish) 5 else 0
+        else -> 0
+      }
+    val patternScoreBear =
+      when (pattern) {
+        CandlestickPattern.SHOOTING_STAR, CandlestickPattern.BEARISH_ENGULFING -> 12
+        CandlestickPattern.BEARISH_MOMENTUM -> 10
+        CandlestickPattern.NEUTRAL -> if (!lastCandle.isBullish) 5 else 0
+        else -> 0
+      }
+
+    // 6. Volume Confirmation (Max 10)
+    val volumeConfirmed = indicators.volumeRatio >= 1.15
+    val volumeScore =
+      when {
+        indicators.volumeRatio >= 1.35 -> 10
+        indicators.volumeRatio >= 1.15 -> 8
+        indicators.volumeRatio >= 0.95 -> 4
+        else -> 0
+      }
+
+    // 7. OCR & Vision Read Clarity (Max 8)
+    val ocrPoints = (ocrReading.ocrClarityScore * 8.0).toInt().coerceIn(0, 8)
+    val ocrClear = ocrReading.ocrClarityScore >= 0.55
+
+    val bullTotalRaw =
+      trendScoreBull + emaScoreBull + bbScoreBull + srScoreBull + patternScoreBull +
+        (if (lastCandle.isBullish) volumeScore else 0) + ocrPoints
+    val bearTotalRaw =
+      trendScoreBear + emaScoreBear + bbScoreBear + srScoreBear + patternScoreBear +
+        (if (!lastCandle.isBullish) volumeScore else 0) + ocrPoints
+
+    val isBullCandidate = bullTotalRaw >= bearTotalRaw
+    val dominantRaw = if (isBullCandidate) bullTotalRaw else bearTotalRaw
+    val opposingRaw = if (isBullCandidate) bearTotalRaw else bullTotalRaw
+
+    val isChoppyOrDoji =
+      trend == TrendDirection.SIDEWAYS &&
+        pattern == CandlestickPattern.DOJI_INDECISION
+    val isSqueezeChop =
+      bb.bandwidthRatio < 0.00055 &&
+        abs(indicators.currentEma9 - indicators.currentEma21) < indicators.atr * 0.15
+    val hasDirectionConflict = opposingRaw >= 40 && abs(bullTotalRaw - bearTotalRaw) < 22
+
+    val cappedConfidence =
+      when {
+        !ocrClear -> minOf(dominantRaw, 60)
+        isChoppyOrDoji || isSqueezeChop -> minOf(dominantRaw, 58)
+        hasDirectionConflict -> minOf(dominantRaw, 62)
+        else -> dominantRaw.coerceIn(0, 100)
+      }
+
+    val (windowAllowed, windowReason) =
+      isWithinSignalWindowAndUnlocked(
+        countdownRaw = ocrReading.candleCountdown,
+        pairName = ocrReading.pairName,
+        timeframeLabel = ocrReading.timeframeLabel,
+      )
+
+    val rawCandidateSignal =
+      when {
+        cappedConfidence < THRESHOLD_PERCENT -> SignalAction.WAIT
+        isBullCandidate && (trendBullish || srScoreBull >= 12) && emaScoreBull >= 9 ->
+          SignalAction.CALL
+        !isBullCandidate && (trendBearish || srScoreBear >= 12) && emaScoreBear >= 9 ->
+          SignalAction.PUT
+        else -> SignalAction.WAIT
+      }
+
+    val finalSignal =
+      if (windowAllowed) {
+        rawCandidateSignal
       } else {
-        Bitmap.createBitmap(rawBitmap, 0, 0, image.width, image.height).also {
-          rawBitmap.recycle()
-        }
+        SignalAction.WAIT
       }
-    } catch (_: Throwable) {
-      null
-    } finally {
-      runCatching { image?.close() }
-    }
-  }
 
-  private fun computeCaptureDimensions(): Triple<Int, Int, Int> {
-    val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    val rawW: Int
-    val rawH: Int
-    val density: Int
+    val rejectionZone =
+      wickRejection.nearResistanceZone ?: wickRejection.nearSupportZone
+    val rejectionTag =
+      rejectionZone?.let {
+        val decimals = if (currentPrice > 50.0) 3 else 5
+        " | Rejection Zone: ${it.type.name} @ ${String.format("%.${decimals}f", it.price)}"
+      } ?: ""
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      val bounds = wm.currentWindowMetrics.bounds
-      rawW = bounds.width().coerceAtLeast(720)
-      rawH = bounds.height().coerceAtLeast(1280)
-      density = resources.displayMetrics.densityDpi
-    } else {
-      val metrics = DisplayMetrics()
-      @Suppress("DEPRECATION")
-      wm.defaultDisplay.getRealMetrics(metrics)
-      rawW = metrics.widthPixels.coerceAtLeast(720)
-      rawH = metrics.heightPixels.coerceAtLeast(1280)
-      density = metrics.densityDpi
-    }
+    val criteriaList =
+      buildCriteriaList(
+        isBullCandidate = isBullCandidate,
+        trend = trend,
+        trendScore = if (isBullCandidate) trendScoreBull else trendScoreBear,
+        emaScore = if (isBullCandidate) emaScoreBull else emaScoreBear,
+        ema9 = indicators.currentEma9,
+        ema21 = indicators.currentEma21,
+        freshCross = if (isBullCandidate) freshBullCross else freshBearCross,
+        bbScore = if (isBullCandidate) bbScoreBull else bbScoreBear,
+        bbMid = bb.middle,
+        lastClose = lastCandle.close,
+        srScore = if (isBullCandidate) srScoreBull else srScoreBear,
+        wickSummary = wickRejection.statusSummary,
+        pattern = pattern,
+        patternScore = if (isBullCandidate) patternScoreBull else patternScoreBear,
+        volumeRatio = indicators.volumeRatio,
+        volumeScore =
+          if (
+            (isBullCandidate && lastCandle.isBullish) ||
+              (!isBullCandidate && !lastCandle.isBullish)
+          ) {
+            volumeScore
+          } else {
+            0
+          },
+        volumeConfirmed = volumeConfirmed,
+        ocrClarity = ocrReading.ocrClarityScore,
+        ocrPoints = ocrPoints,
+      )
 
-    // Scale to max 960px on shorter/target edge for fast OCR & CV without OOM
-    val scale = (960f / maxOf(rawW, rawH)).coerceAtMost(1f)
-    val targetW = ((rawW * scale).toInt() / 2) * 2
-    val targetH = ((rawH * scale).toInt() / 2) * 2
-    return Triple(targetW.coerceAtLeast(360), targetH.coerceAtLeast(640), density)
-  }
+    val summaryText =
+      when (finalSignal) {
+        SignalAction.CALL ->
+          "CALL confirmed at $cappedConfidence% (>=65%): Bullish alignment & momentum$rejectionTag"
+        SignalAction.PUT ->
+          "PUT confirmed at $cappedConfidence% (>=65%): Bearish pressure & rejection$rejectionTag"
+        SignalAction.WAIT ->
+          when {
+            !windowAllowed ->
+              "WAIT ($cappedConfidence%): $windowReason$rejectionTag"
+            !ocrClear ->
+              "WAIT ($cappedConfidence%): OCR clarity too low (${(ocrReading.ocrClarityScore * 100).toInt()}%)$rejectionTag"
+            isChoppyOrDoji || isSqueezeChop ->
+              "WAIT ($cappedConfidence%): Choppy / sideways market — waiting for clear move$rejectionTag"
+            hasDirectionConflict ->
+              "WAIT ($cappedConfidence%): Conflicting signals — below 65% confirmation$rejectionTag"
+            else ->
+              "WAIT ($cappedConfidence%): Confirmation < 65% threshold$rejectionTag"
+          }
+      }
 
-  private fun updateForegroundSummary(summary: String) {
-    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    nm.notify(
-      SignalNotificationManager.SERVICE_NOTIFICATION_ID,
-      notificationManagerHelper.buildForegroundNotification(summary),
+    return SignalAnalysisResult(
+      timestampMs = timestampMs,
+      mode = mode,
+      pairName = ocrReading.pairName,
+      isOtc = ocrReading.isOtc,
+      currentPrice = currentPrice,
+      priceIsNormalizedFallback = priceIsNormalizedFallback,
+      timeframeLabel = ocrReading.timeframeLabel,
+      candleCountdown = ocrReading.candleCountdown,
+      trend = trend,
+      signal = finalSignal,
+      confidencePercent = cappedConfidence,
+      thresholdPercent = THRESHOLD_PERCENT,
+      pattern = pattern,
+      wickRejection = wickRejection,
+      indicators = indicators,
+      srSummary = srSummary,
+      candles = candles,
+      criteria = criteriaList,
+      decisionSummary = summaryText,
+      ocrClarityScore = ocrReading.ocrClarityScore,
     )
   }
 
-  private fun stopProjectionResources() {
-    scanLoopJob?.cancel()
-    scanLoopJob = null
-    runCatching { virtualDisplay?.release() }
-    virtualDisplay = null
-    runCatching { imageReader?.close() }
-    imageReader = null
-    runCatching { mediaProjection?.unregisterCallback(projectionCallback) }
-    runCatching { mediaProjection?.stop() }
-    mediaProjection = null
-    runCatching { captureThread?.quitSafely() }
-    captureThread = null
-    captureHandler = null
-  }
-
-  override fun onDestroy() {
-    stopProjectionResources()
-    hudController.hide()
-    AnalyzerStateHolder.updateScanStatus { it.copy(isScanning = false) }
-    serviceScope.cancel()
-    super.onDestroy()
-  }
-
-  override fun onBind(intent: Intent?): IBinder? = null
+  private fun buildCriteriaList(...): List<CriterionEvaluation> { /* existing body */ }
 }
