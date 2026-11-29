@@ -85,6 +85,9 @@ class ScreenAnalyzerService : Service() {
 
     private var foregroundMonitorStarted = false
 
+    @Volatile
+    private var hudManuallyHidden = false
+
     private val usageStatsManager by lazy {
         getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     }
@@ -110,8 +113,8 @@ class ScreenAnalyzerService : Service() {
 
             if (!foregroundPackage.isNullOrBlank()) {
                 if (isQuotexTarget(foregroundPackage)) {
-                    if (hudView == null ||
-                        hudView?.visibility != View.VISIBLE
+                    if (!hudManuallyHidden &&
+                        (hudView == null || hudView?.visibility != View.VISIBLE)
                     ) {
                         showHudOverlay()
                     }
@@ -160,14 +163,17 @@ class ScreenAnalyzerService : Service() {
 
             ACTION_TOGGLE_HUD -> {
                 if (hudView?.visibility == View.VISIBLE) {
+                    hudManuallyHidden = true
                     hudView?.visibility = View.GONE
                 } else {
+                    hudManuallyHidden = false
                     showHudOverlay()
                 }
                 return START_NOT_STICKY
             }
 
             ACTION_HIDE_HUD -> {
+                hudManuallyHidden = true
                 hudView?.visibility = View.GONE
                 return START_NOT_STICKY
             }
@@ -347,6 +353,7 @@ class ScreenAnalyzerService : Service() {
         resultCode: Int,
         resultData: Intent
     ) {
+        hudManuallyHidden = false
         stopCaptureResources()
 
         val projection =
@@ -804,8 +811,13 @@ class ScreenAnalyzerService : Service() {
                 container.findViewWithTag("btnHudClose")
             }
 
+        closeView?.contentDescription = "Hide HUD"
         closeView?.setOnClickListener {
-            stopScanningInternal()
+            hudManuallyHidden = true
+            hudView?.visibility = View.GONE
+            AnalyzerStateHolder.updateScanStatus {
+                it.copy(isHudVisible = false)
+            }
         }
     }
 
@@ -846,7 +858,7 @@ class ScreenAnalyzerService : Service() {
 
         val closeBtn = ImageButton(this).apply {
             tag = "btnHudClose"
-            contentDescription = "Stop scan"
+            contentDescription = "Hide HUD"
             setBackgroundColor(0x00000000)
             setImageResource(
                 android.R.drawable.ic_menu_close_clear_cancel
