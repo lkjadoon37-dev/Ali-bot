@@ -264,8 +264,8 @@ class ScreenAnalyzerService : Service() {
         showHudOverlay()
 
         updateHudText(
-            "LIVE SCANNING",
-            "0 frames",
+            "WAITING FOR PAIR",
+            "0 frames • Price: --",
             "ANALYZING CHART..."
         )
 
@@ -336,8 +336,6 @@ class ScreenAnalyzerService : Service() {
                     return@launch
                 }
 
-                // Do not keep the captured bitmap in history.
-                // This avoids retaining large screen images in memory.
                 val safeResult = result.copy(previewBitmap = null)
 
                 val dispatch =
@@ -355,17 +353,35 @@ class ScreenAnalyzerService : Service() {
 
                 frameCount++
 
+                val pairText = safeResult.pairName.ifBlank {
+                    "UNKNOWN PAIR"
+                }
+
+                val priceText =
+                    if (safeResult.currentPrice.isFinite()) {
+                        String.format(
+                            java.util.Locale.US,
+                            "%.6f",
+                            safeResult.currentPrice
+                        )
+                    } else {
+                        "--"
+                    }
+
                 val signalText =
                     "${safeResult.signal.label} • ${safeResult.confidencePercent}%"
 
                 val statusText =
-                    "${safeResult.pairName} • ${safeResult.mode.label}"
+                    "$pairText • ${safeResult.mode.label}"
+
+                val framesText =
+                    "$frameCount frames • Price: $priceText"
 
                 mainHandler.post {
                     if (isScanning) {
                         updateHudText(
-                            "LIVE SCANNING",
-                            "$frameCount frames",
+                            pairText,
+                            framesText,
                             signalText
                         )
 
@@ -399,7 +415,7 @@ class ScreenAnalyzerService : Service() {
                 updateHudText(
                     "LIVE SCANNING",
                     "$frameCount frames",
-                    "WAITING / $message"
+                    "WAIT / $message"
                 )
             }
         }
@@ -416,7 +432,7 @@ class ScreenAnalyzerService : Service() {
                 signalNotificationManager.buildForegroundNotification(summary)
             )
         } catch (_: Exception) {
-            // Keep the capture service running if notification refresh fails.
+            // Keep capture running if notification refresh fails.
         }
     }
 
@@ -480,8 +496,8 @@ class ScreenAnalyzerService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 24
-            y = 180
+            x = 16
+            y = 150
         }
 
         val container = inflateHudSafely()
@@ -610,29 +626,35 @@ class ScreenAnalyzerService : Service() {
     private fun createFallbackHudView(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 18, 24, 18)
-            setBackgroundColor(0xD9101820.toInt())
+            setPadding(32, 24, 32, 24)
+            setBackgroundColor(0xE61A2633.toInt())
+            minimumWidth = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+            elevation = 12f
         }
 
         val statusView = TextView(this).apply {
             tag = "tvHudStatus"
-            setTextColor(0xFF00E676.toInt())
-            textSize = 12f
-            text = "LIVE SCANNING"
+            setTextColor(0xFF40E0D0.toInt())
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            text = "WAITING FOR PAIR"
+            setPadding(0, 0, 0, 10)
         }
 
         val framesView = TextView(this).apply {
             tag = "tvHudFrames"
             setTextColor(0xFFFFFFFF.toInt())
-            textSize = 12f
-            text = "0 frames"
+            textSize = 15f
+            text = "0 frames • Price: --"
+            setPadding(0, 0, 0, 10)
         }
 
         val signalView = TextView(this).apply {
             tag = "tvHudSignal"
             setTextColor(0xFFFFD54F.toInt())
-            textSize = 12f
-            text = "WATCHING M1 CHART"
+            textSize = 20f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            text = "ANALYZING..."
         }
 
         val closeBtn = ImageButton(this).apply {
