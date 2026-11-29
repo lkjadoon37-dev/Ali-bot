@@ -26,26 +26,33 @@ class CandlestickVisionExtractor {
 
     private data class PriceMapper(
         val slope: Double,
-        val intercept: Double,
-        val isNormalizedFallback: Boolean
+        val intercept: Double
     ) {
         fun yToPrice(y: Float): Double {
-            val price = slope * y + intercept
-            return if (price.isFinite() && price > 0.0) price else 0.0001
+            return slope * y + intercept
         }
     }
 
     fun extractCandles(
         bitmap: Bitmap,
         scalePoints: List<PriceScalePoint>,
+        @Suppress("UNUSED_PARAMETER")
         fallbackAnchorPrice: Double? = null
     ): VisionExtractionResult {
+
+        fun noReliableCandles() =
+            VisionExtractionResult(
+                candles = emptyList(),
+                priceIsNormalizedFallback = true
+            )
+
+        if (bitmap.isRecycled) return noReliableCandles()
 
         val width = bitmap.width
         val height = bitmap.height
 
         if (width < 40 || height < 40) {
-            return VisionExtractionResult(emptyList(), true)
+            return noReliableCandles()
         }
 
         // Chart region
@@ -61,10 +68,17 @@ class CandlestickVisionExtractor {
         val chartHeight = bottomY - topY
 
         if (chartHeight < 20 || rightX <= leftX) {
-            return VisionExtractionResult(emptyList(), true)
+            return noReliableCandles()
         }
 
-        // Pixel-by-pixel horizontal scan
+        // A real price mapper is mandatory.
+        // Never manufacture prices from an old or guessed anchor.
+        val mapper = buildPriceMapper(
+            scalePoints = scalePoints,
+            topY = topY.toFloat(),
+            bottomY = bottomY.toFloat()
+        ) ?: return noReliableCandles()
+
         val columns = mutableListOf<ColumnSample>()
 
         for (x in leftX until rightX) {
@@ -82,8 +96,6 @@ class CandlestickVisionExtractor {
 
                 val maxChannel = max(r, max(g, b))
                 val minChannel = min(r, min(g, b))
-
-                // Ignore low-saturation background and grid pixels
                 val saturation = maxChannel - minChannel
 
                 val isBull =
@@ -105,7 +117,6 @@ class CandlestickVisionExtractor {
                 }
             }
 
-            // Volume scan
             var volumePixels = 0
 
             if (volBottomY > volTopY) {
@@ -115,7 +126,6 @@ class CandlestickVisionExtractor {
 
                     val r = Color.red(pixel)
                     val g = Color.green(pixel)
-                    val b = Color.blue(pixel)
 
                     val greenVolume =
                         g > 90 && g - r >= 25
@@ -142,12 +152,11 @@ class CandlestickVisionExtractor {
         }
 
         if (columns.isEmpty()) {
-            return VisionExtractionResult(emptyList(), true)
+            return noReliableCandles()
         }
 
-        // Group adjacent colored pixels
+        // Group adjacent colored columns.
         val clusters = mutableListOf<MutableList<ColumnSample>>()
-
         val maxGap = 2
 
         for (column in columns) {
@@ -164,16 +173,7 @@ class CandlestickVisionExtractor {
             }
         }
 
-        // Build price mapper
-        val mapper = buildPriceMapper(
-            scalePoints = scalePoints,
-            topY = topY.toFloat(),
-            bottomY = bottomY.toFloat(),
-            fallbackAnchorPrice = fallbackAnchorPrice
-        )
-
         val candles = mutableListOf<Candle>()
-
         val maxCandleWidth = max(12, (width * 0.06f).toInt())
 
         clusters.forEach { cluster ->
@@ -183,7 +183,6 @@ class CandlestickVisionExtractor {
             val clusterWidth =
                 cluster.last().x - cluster.first().x + 1
 
-            // Reject excessively wide structures
             if (clusterWidth > maxCandleWidth) {
                 return@forEach
             }
@@ -203,7 +202,6 @@ class CandlestickVisionExtractor {
 
             val verticalSpan = yLow - yHigh
 
-            // Reject long vertical grid lines
             if (verticalSpan > chartHeight * 0.70f) {
                 return@forEach
             }
@@ -212,7 +210,7 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            // Find dense horizontal candle body
+            // Find dense horizontal candle body.
             val yCounts = activeYs.groupingBy { it }.eachCount()
 
             val bodyThreshold = max(
@@ -235,21 +233,28 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            // Convert pixel positions to prices
+            // Convert screen coordinates using real scale labels.
             val highPrice = mapper.yToPrice(yHigh.toFloat())
             val lowPrice = mapper.yToPrice(yLow.toFloat())
-
-            val bodyTopPrice =
-                mapper.yToPrice(bodyTop.toFloat())
-
-            val bodyBottomPrice =
-                mapper.yToPrice(bodyBottom.toFloat())
+            val bodyTopPrice = mapper.yToPrice(bodyTop.toFloat())
+            val bodyBottomPrice = mapper.yToPrice(bodyBottom.toFloat())
 
             val openPrice =
                 if (isBullish) bodyBottomPrice else bodyTopPrice
 
             val closePrice =
                 if (isBullish) bodyTopPrice else bodyBottomPrice
+
+            val values = listOf(
+                highPrice,
+                lowPrice,
+                openPrice,
+                closePrice
+            )
+
+            if (values.any { !it.isFinite() || it <= 0.0 }) {
+                return@forEach
+            }
 
             val high = max(
                 highPrice,
@@ -261,14 +266,20 @@ class CandlestickVisionExtractor {
                 min(openPrice, closePrice)
             )
 
+            if (high <= low) {
+                return@forEach
+            }
+
             val averageVolume =
                 cluster.map { it.volHeightPx }.average()
 
+            // Volume is only a pixel-based estimate.
+            // Do not invent volume from price movement.
             val estimatedVolume =
-                if (averageVolume > 2.0) {
+                if (averageVolume.isFinite() && averageVolume > 0.0) {
                     averageVolume
                 } else {
-                    max(1.0, abs(high - low) * 10000.0)
+                    1.0
                 }
 
             candles.add(
@@ -283,88 +294,103 @@ class CandlestickVisionExtractor {
             )
         }
 
+        if (candles.isEmpty()) {
+            return noReliableCandles()
+        }
+
         return VisionExtractionResult(
             candles = candles,
-            priceIsNormalizedFallback = mapper.isNormalizedFallback
+            priceIsNormalizedFallback = false
         )
     }
 
     private fun buildPriceMapper(
         scalePoints: List<PriceScalePoint>,
         topY: Float,
-        bottomY: Float,
-        fallbackAnchorPrice: Double?
-    ): PriceMapper {
+        bottomY: Float
+    ): PriceMapper? {
 
-        val validPoints = scalePoints.filter {
-            it.price.isFinite() &&
-            it.yPixel.isFinite() &&
-            it.price > 0.0
+        val validPoints = scalePoints
+            .filter {
+                it.price.isFinite() &&
+                it.yPixel.isFinite() &&
+                it.price > 0.0 &&
+                it.yPixel >= topY - 100f &&
+                it.yPixel <= bottomY + 100f
+            }
+            .sortedBy { it.yPixel }
+            .distinctBy { it.yPixel.toInt() }
+
+        // At least two separate real price labels are required.
+        if (validPoints.size < 2) {
+            return null
         }
 
-        if (validPoints.size >= 2) {
+        val minY = validPoints.minOf { it.yPixel }
+        val maxY = validPoints.maxOf { it.yPixel }
 
-            val n = validPoints.size.toDouble()
+        val minPrice = validPoints.minOf { it.price }
+        val maxPrice = validPoints.maxOf { it.price }
 
-            val sumY = validPoints.sumOf {
-                it.yPixel.toDouble()
-            }
-
-            val sumP = validPoints.sumOf {
-                it.price
-            }
-
-            val sumYY = validPoints.sumOf {
-                it.yPixel.toDouble() * it.yPixel.toDouble()
-            }
-
-            val sumYP = validPoints.sumOf {
-                it.yPixel.toDouble() * it.price
-            }
-
-            val denominator = n * sumYY - sumY * sumY
-
-            if (abs(denominator) > 1e-6) {
-
-                val slope =
-                    (n * sumYP - sumY * sumP) / denominator
-
-                val intercept =
-                    (sumP - slope * sumY) / n
-
-                if (
-                    slope < 0.0 &&
-                    slope.isFinite() &&
-                    intercept.isFinite()
-                ) {
-                    return PriceMapper(
-                        slope = slope,
-                        intercept = intercept,
-                        isNormalizedFallback = false
-                    )
-                }
-            }
+        if (maxY - minY < 10f || maxPrice <= minPrice) {
+            return null
         }
 
-        // Explicit normalized fallback
-        val anchor = fallbackAnchorPrice
-            ?.takeIf { it.isFinite() && it > 0.0 }
-            ?: 100.0
+        val n = validPoints.size.toDouble()
 
-        val syntheticSpan = anchor * 0.004
+        val sumY = validPoints.sumOf {
+            it.yPixel.toDouble()
+        }
 
-        val ySpan =
-            (bottomY - topY).coerceAtLeast(100f).toDouble()
+        val sumP = validPoints.sumOf {
+            it.price
+        }
 
-        val slope = -syntheticSpan / ySpan
+        val sumYY = validPoints.sumOf {
+            it.yPixel.toDouble() * it.yPixel.toDouble()
+        }
+
+        val sumYP = validPoints.sumOf {
+            it.yPixel.toDouble() * it.price
+        }
+
+        val denominator = n * sumYY - sumY * sumY
+
+        if (!denominator.isFinite() || abs(denominator) < 1e-6) {
+            return null
+        }
+
+        val slope =
+            (n * sumYP - sumY * sumP) / denominator
 
         val intercept =
-            anchor + syntheticSpan * 0.5 - slope * topY
+            (sumP - slope * sumY) / n
+
+        // On a normal price axis, lower screen Y means higher price.
+        if (
+            !slope.isFinite() ||
+            !intercept.isFinite() ||
+            slope >= 0.0
+        ) {
+            return null
+        }
+
+        val topPrice = slope * topY + intercept
+        val bottomPrice = slope * bottomY + intercept
+
+        if (
+            !topPrice.isFinite() ||
+            !bottomPrice.isFinite() ||
+            topPrice <= 0.0 ||
+            bottomPrice <= 0.0 ||
+            topPrice <= bottomPrice
+        ) {
+            return null
+        }
 
         return PriceMapper(
             slope = slope,
-            intercept = intercept,
-            isNormalizedFallback = true
+            intercept = intercept
         )
     }
 }
