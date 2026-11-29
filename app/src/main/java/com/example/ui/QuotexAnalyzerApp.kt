@@ -70,7 +70,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
-import com.example.service.ScreenAnalyzerService
 import com.example.ui.screens.FrameLabScreen
 import com.example.ui.screens.LiveDashboardScreen
 import com.example.ui.screens.SetupAndSettingsScreen
@@ -110,15 +109,6 @@ fun QuotexAnalyzerApp(
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         runCatching { viewModel.refreshPermissions() }
-        runCatching {
-          if (scanStatus.isScanning) {
-            context.startService(
-              Intent(context, ScreenAnalyzerService::class.java).apply {
-                action = ScreenAnalyzerService.ACTION_HIDE_HUD
-              }
-            )
-          }
-        }
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
