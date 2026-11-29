@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -108,13 +109,15 @@ fun QuotexAnalyzerApp(
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshPermissions()
+        runCatching { viewModel.refreshPermissions() }
         runCatching {
-          context.startService(
-            Intent(context, ScreenAnalyzerService::class.java).apply {
-              action = ScreenAnalyzerService.ACTION_HIDE_HUD
-            }
-          )
+          if (scanStatus.isScanning) {
+            context.startService(
+              Intent(context, ScreenAnalyzerService::class.java).apply {
+                action = ScreenAnalyzerService.ACTION_HIDE_HUD
+              }
+            )
+          }
         }
       }
     }
@@ -321,7 +324,11 @@ private fun TerminalTopBar(
   confidenceThreshold: Int,
   modifier: Modifier = Modifier,
 ) {
-  val trading = LocalTradingColors.current
+  val trading = runCatching { LocalTradingColors.current }.getOrNull()
+  val callColor = trading?.callColor ?: Color(0xFF16A34A)
+  val cyanAccent = trading?.cyanAccent ?: Color(0xFF06B6D4)
+  val badgeColor = if (isScanning) callColor else cyanAccent
+
   Row(
     modifier =
       modifier
@@ -348,9 +355,7 @@ private fun TerminalTopBar(
     Row(
       modifier =
         Modifier.clip(CircleShape)
-          .background(
-            (if (isScanning) trading.callColor else trading.cyanAccent).copy(alpha = 0.14f)
-          )
+          .background(badgeColor.copy(alpha = 0.14f))
           .padding(horizontal = 10.dp, vertical = 5.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -358,7 +363,7 @@ private fun TerminalTopBar(
         modifier =
           Modifier.size(7.dp)
             .clip(CircleShape)
-            .background(if (isScanning) trading.callColor else trading.cyanAccent)
+            .background(badgeColor)
       )
       Spacer(Modifier.width(6.dp))
       Text(
@@ -366,7 +371,7 @@ private fun TerminalTopBar(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Bold,
         style = MaterialTheme.typography.labelSmall,
-        color = if (isScanning) trading.callColor else trading.cyanAccent,
+        color = badgeColor,
       )
     }
   }
