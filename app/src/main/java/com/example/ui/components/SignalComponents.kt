@@ -53,12 +53,38 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTradingColors
 import com.example.ui.theme.SpaceGroteskFontFamily
 
+private data class ComponentTradingColors(
+  val callColor: Color,
+  val callContainer: Color,
+  val putColor: Color,
+  val putContainer: Color,
+  val waitColor: Color,
+  val waitContainer: Color,
+  val cyanAccent: Color,
+  val cardBorder: Color,
+)
+
+@Composable
+private fun rememberSafeComponentTradingColors(): ComponentTradingColors {
+  val current = runCatching { LocalTradingColors.current }.getOrNull()
+  return ComponentTradingColors(
+    callColor = current?.callColor ?: Color(0xFF16A34A),
+    callContainer = current?.callContainer ?: Color(0xFFDCFCE7),
+    putColor = current?.putColor ?: Color(0xFFDC2626),
+    putContainer = current?.putContainer ?: Color(0xFFFEE2E2),
+    waitColor = current?.waitColor ?: Color(0xFFD97706),
+    waitContainer = current?.waitContainer ?: Color(0xFFFEF3C7),
+    cyanAccent = current?.cyanAccent ?: Color(0xFF06B6D4),
+    cardBorder = current?.cardBorder ?: MaterialTheme.colorScheme.outlineVariant,
+  )
+}
+
 @Composable
 fun SignalHeroCard(
   result: SignalAnalysisResult,
   modifier: Modifier = Modifier,
 ) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeComponentTradingColors()
   val targetColor =
     when (result.signal) {
       SignalAction.CALL -> trading.callColor
@@ -263,7 +289,7 @@ fun SignalHeroCard(
 
 @Composable
 private fun TrendChip(trend: TrendDirection) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeComponentTradingColors()
   val (color, icon) =
     when (trend) {
       TrendDirection.BULLISH -> trading.callColor to Icons.AutoMirrored.Filled.TrendingUp
@@ -295,7 +321,7 @@ fun SupportResistanceCard(
   result: SignalAnalysisResult,
   modifier: Modifier = Modifier,
 ) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeComponentTradingColors()
   val sr = result.srSummary
 
   Surface(
@@ -422,7 +448,7 @@ fun ConfirmationCriteriaCard(
   result: SignalAnalysisResult,
   modifier: Modifier = Modifier,
 ) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeComponentTradingColors()
 
   Surface(
     modifier = modifier.fillMaxWidth().testTag("confirmation_criteria_card"),
@@ -466,7 +492,7 @@ fun ConfirmationCriteriaCard(
 
 @Composable
 private fun CriterionRow(criterion: CriterionEvaluation) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeComponentTradingColors()
   val color =
     if (criterion.passed) trading.callColor else MaterialTheme.colorScheme.onSurfaceVariant
   val progress = (criterion.scoreEarned.toFloat() / criterion.maxScore.coerceAtLeast(1)).coerceIn(0f, 1f)
