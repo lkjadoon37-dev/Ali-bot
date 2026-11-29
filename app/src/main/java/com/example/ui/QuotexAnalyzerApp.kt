@@ -1,3 +1,4 @@
+
 package com.example.ui
 
 import android.Manifest
@@ -105,7 +106,6 @@ fun QuotexAnalyzerApp(
   val permissions by viewModel.permissionSnapshot.collectAsStateWithLifecycle()
   val isAnalyzing by viewModel.isAnalyzingFrame.collectAsStateWithLifecycle()
 
-  // اپنی analyzer app میں واپس آنے پر permissions ریفریش کریں اور HUD چھپائیں
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
@@ -324,9 +324,9 @@ private fun TerminalTopBar(
   confidenceThreshold: Int,
   modifier: Modifier = Modifier,
 ) {
-  val trading = runCatching { LocalTradingColors.current }.getOrNull()
-  val callColor = trading?.callColor ?: Color(0xFF16A34A)
-  val cyanAccent = trading?.cyanAccent ?: Color(0xFF06B6D4)
+  val trading = LocalTradingColors.current
+  val callColor = trading.callColor
+  val cyanAccent = trading.cyanAccent
   val badgeColor = if (isScanning) callColor else cyanAccent
 
   Row(
