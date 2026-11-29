@@ -1,3 +1,4 @@
+
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
@@ -60,14 +61,14 @@ private data class SafeTradingColors(
 
 @Composable
 private fun rememberSafeTradingColors(): SafeTradingColors {
-  val current = runCatching { LocalTradingColors.current }.getOrNull()
+  val current = LocalTradingColors.current
   return SafeTradingColors(
-    callColor = current?.callColor ?: Color(0xFF16A34A),
-    putColor = current?.putColor ?: Color(0xFFDC2626),
-    waitColor = current?.waitColor ?: Color(0xFFD97706),
-    waitContainer = current?.waitContainer ?: Color(0xFFFEF3C7),
-    cyanAccent = current?.cyanAccent ?: Color(0xFF06B6D4),
-    cardBorder = current?.cardBorder ?: MaterialTheme.colorScheme.outlineVariant,
+    callColor = current.callColor,
+    putColor = current.putColor,
+    waitColor = current.waitColor,
+    waitContainer = current.waitContainer,
+    cyanAccent = current.cyanAccent,
+    cardBorder = current.cardBorder,
   )
 }
 
@@ -91,7 +92,6 @@ fun LiveDashboardScreen(
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
     item {
-      // Live Scanner Control Banner
       Surface(
         modifier = Modifier.fillMaxWidth().testTag("live_scanner_control_card"),
         shape = RoundedCornerShape(18.dp),
