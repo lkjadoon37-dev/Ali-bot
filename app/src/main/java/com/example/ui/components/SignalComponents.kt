@@ -461,7 +461,7 @@ fun ConfirmationCriteriaCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "7-Factor Confirmation Matrix",
+          text = "8-Factor Confirmation Matrix"
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
         )
