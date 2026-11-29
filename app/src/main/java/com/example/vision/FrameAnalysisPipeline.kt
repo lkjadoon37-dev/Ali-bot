@@ -1,3 +1,4 @@
+
 package com.example.vision
 
 import android.graphics.Bitmap
@@ -99,15 +100,21 @@ class FrameAnalysisPipeline(
             ) {
                 lastKnownPair = ocrReading.pairName
             }
-            val freshPrice = ocrReading.currentPrice?.takeIf { it.isFinite() && it > 0.0 }
+
+            val freshPrice = ocrReading.currentPrice?.takeIf {
+                it.isFinite() && it > 0.0
+            }
+
             if (freshPrice != null) {
                 lastKnownPrice = freshPrice
             }
         }
 
         // STEP 2: Candle extraction
-        val anchorPrice = ocrReading.currentPrice?.takeIf { it.isFinite() && it > 0.0 }
-            ?: if (isLiveMode) lastKnownPrice else null
+        val anchorPrice =
+            ocrReading.currentPrice?.takeIf {
+                it.isFinite() && it > 0.0
+            } ?: if (isLiveMode) lastKnownPrice else null
 
         val visionResult = try {
             visionExtractor.extractCandles(
@@ -137,6 +144,7 @@ class FrameAnalysisPipeline(
 
             extractedCandles.size >= 8 -> {
                 candlesToAnalyze = extractedCandles
+
                 if (isLiveMode) {
                     updateRollingBuffer(extractedCandles)
                 }
@@ -163,45 +171,71 @@ class FrameAnalysisPipeline(
             }
         }
 
-        val resolvedPrice = anchorPrice ?: if (isLiveMode) 0.0 else 1.0850
+        val resolvedPrice =
+            anchorPrice ?: if (isLiveMode) 0.0 else 1.0850
 
         val effectiveOcr = if (
             insufficientData ||
             candlesToAnalyze.isEmpty()
         ) {
             ocrReading.copy(
-                currentPrice = if (resolvedPrice > 0.0) resolvedPrice else null,
-                ocrClarityScore = minOf(ocrReading.ocrClarityScore, 0.15),
+                currentPrice =
+                    if (resolvedPrice > 0.0) resolvedPrice else null,
+                ocrClarityScore =
+                    minOf(ocrReading.ocrClarityScore, 0.15),
                 usedFallback = isLiveMode
             )
         } else {
             ocrReading.copy(
-                currentPrice = if (resolvedPrice > 0.0) resolvedPrice else ocrReading.currentPrice
+                currentPrice =
+                    if (resolvedPrice > 0.0) {
+                        resolvedPrice
+                    } else {
+                        ocrReading.currentPrice
+                    }
             )
         }
 
         val effectiveMode = if (
-            !sampleMode && (insufficientData || effectiveOcr.usedFallback || candlesToAnalyze.isEmpty())
+            !sampleMode &&
+            (
+                insufficientData ||
+                    effectiveOcr.usedFallback ||
+                    candlesToAnalyze.isEmpty()
+                )
         ) {
             AnalyzerMode.OCR_FALLBACK
         } else {
             mode
         }
 
+        // Empty candle lists are not accepted by SignalConfirmationEngine.
+        // Use a neutral fallback so the frame returns WAIT instead of crashing.
+        val evaluationCandles =
+            if (candlesToAnalyze.isEmpty()) {
+                buildNeutralFallbackSeries(anchorPrice ?: 1.0850)
+            } else {
+                candlesToAnalyze
+            }
+
         val result = signalEngine.evaluateFrame(
-            candles = candlesToAnalyze,
+            candles = evaluationCandles,
             ocrReading = effectiveOcr,
             mode = effectiveMode,
             priceIsNormalizedFallback =
                 visionResult.priceIsNormalizedFallback ||
-                insufficientData ||
-                candlesToAnalyze.isEmpty() ||
-                fallbackCandles != null
+                    insufficientData ||
+                    candlesToAnalyze.isEmpty() ||
+                    fallbackCandles != null
         )
 
         val cleanedPrice = if (
             isLiveMode &&
-            (candlesToAnalyze.isEmpty() || result.currentPrice == 1.085 || result.currentPrice == 1.08500) &&
+            (
+                candlesToAnalyze.isEmpty() ||
+                    result.currentPrice == 1.085 ||
+                    result.currentPrice == 1.08500
+                ) &&
             (anchorPrice == null || anchorPrice == 1.085)
         ) {
             0.0
