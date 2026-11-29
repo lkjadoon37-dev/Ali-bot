@@ -1,3 +1,4 @@
+
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
@@ -66,16 +67,16 @@ private data class ComponentTradingColors(
 
 @Composable
 private fun rememberSafeComponentTradingColors(): ComponentTradingColors {
-  val current = runCatching { LocalTradingColors.current }.getOrNull()
+  val current = LocalTradingColors.current
   return ComponentTradingColors(
-    callColor = current?.callColor ?: Color(0xFF16A34A),
-    callContainer = current?.callContainer ?: Color(0xFFDCFCE7),
-    putColor = current?.putColor ?: Color(0xFFDC2626),
-    putContainer = current?.putContainer ?: Color(0xFFFEE2E2),
-    waitColor = current?.waitColor ?: Color(0xFFD97706),
-    waitContainer = current?.waitContainer ?: Color(0xFFFEF3C7),
-    cyanAccent = current?.cyanAccent ?: Color(0xFF06B6D4),
-    cardBorder = current?.cardBorder ?: MaterialTheme.colorScheme.outlineVariant,
+    callColor = current.callColor,
+    callContainer = current.callContainer,
+    putColor = current.putColor,
+    putContainer = current.putContainer,
+    waitColor = current.waitColor,
+    waitContainer = current.waitContainer,
+    cyanAccent = current.cyanAccent,
+    cardBorder = current.cardBorder,
   )
 }
 
@@ -121,7 +122,6 @@ fun SignalHeroCard(
           )
           .padding(16.dp)
     ) {
-      // Top Pair & Mode Row
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -172,7 +172,6 @@ fun SignalHeroCard(
 
       Spacer(Modifier.height(14.dp))
 
-      // Signal Action + Confidence Ring Row
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -180,8 +179,7 @@ fun SignalHeroCard(
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Box(
-            modifier =
-              Modifier.size(72.dp).testTag("confidence_gauge"),
+            modifier = Modifier.size(72.dp).testTag("confidence_gauge"),
             contentAlignment = Alignment.Center,
           ) {
             val trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -256,7 +254,6 @@ fun SignalHeroCard(
 
       Spacer(Modifier.height(12.dp))
 
-      // Decision summary box
       Box(
         modifier =
           Modifier.fillMaxWidth()
