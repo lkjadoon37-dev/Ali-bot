@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,28 @@ import com.example.ui.components.SupportResistanceCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTradingColors
 
+private data class SafeTradingColors(
+  val callColor: Color,
+  val putColor: Color,
+  val waitColor: Color,
+  val waitContainer: Color,
+  val cyanAccent: Color,
+  val cardBorder: Color,
+)
+
+@Composable
+private fun rememberSafeTradingColors(): SafeTradingColors {
+  val current = runCatching { LocalTradingColors.current }.getOrNull()
+  return SafeTradingColors(
+    callColor = current?.callColor ?: Color(0xFF16A34A),
+    putColor = current?.putColor ?: Color(0xFFDC2626),
+    waitColor = current?.waitColor ?: Color(0xFFD97706),
+    waitContainer = current?.waitContainer ?: Color(0xFFFEF3C7),
+    cyanAccent = current?.cyanAccent ?: Color(0xFF06B6D4),
+    cardBorder = current?.cardBorder ?: MaterialTheme.colorScheme.outlineVariant,
+  )
+}
+
 @Composable
 fun LiveDashboardScreen(
   latestResult: SignalAnalysisResult?,
@@ -60,7 +83,7 @@ fun LiveDashboardScreen(
   onOpenFrameLab: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val trading = LocalTradingColors.current
+  val trading = rememberSafeTradingColors()
 
   LazyColumn(
     modifier = modifier.fillMaxSize(),
@@ -173,7 +196,8 @@ fun LiveDashboardScreen(
               border = BorderStroke(1.dp, trading.cyanAccent.copy(alpha = 0.6f)),
             ) {
               Icon(
-                imageVector = if (permissions.overlayGranted) Icons.Default.Layers else Icons.Default.Tune,
+                imageVector =
+                  if (permissions.overlayGranted) Icons.Default.Layers else Icons.Default.Tune,
                 contentDescription = "Floating HUD Control",
                 tint = trading.cyanAccent,
               )
@@ -255,7 +279,10 @@ fun LiveDashboardScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onOpenFrameLab, modifier = Modifier.testTag("empty_open_frame_lab_button")) {
+            Button(
+              onClick = onOpenFrameLab,
+              modifier = Modifier.testTag("empty_open_frame_lab_button"),
+            ) {
               Text("Open Frame Lab")
             }
           }
