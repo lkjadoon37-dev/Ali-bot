@@ -2,8 +2,11 @@
 package com.example.service
 
 import android.app.Activity
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.Service
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -45,7 +48,6 @@ class ScreenAnalyzerService : Service() {
     companion object {
         const val ACTION_START = "com.example.action.START_SCAN"
         const val ACTION_STOP = "com.example.action.STOP_SCAN"
-
         const val ACTION_START_SCAN = "com.example.action.START_SCAN"
         const val ACTION_STOP_SCAN = "com.example.action.STOP_SCAN"
         const val ACTION_TOGGLE_HUD = "com.example.action.TOGGLE_HUD"
@@ -81,6 +83,12 @@ class ScreenAnalyzerService : Service() {
     private var tvFrames: TextView? = null
     private var tvSignal: TextView? = null
 
+    private var foregroundMonitorStarted = false
+
+    private val usageStatsManager by lazy {
+        getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    }
+
     @Volatile
     private var isScanning = false
 
@@ -90,6 +98,31 @@ class ScreenAnalyzerService : Service() {
     private var captureCallbackCount = 0
 
     private var lastProcessTimeMs = 0L
+
+    private val foregroundAppMonitor = object : Runnable {
+        override fun run() {
+            if (!isScanning) {
+                stopForegroundAppMonitor()
+                return
+            }
+
+            val foregroundPackage = getForegroundPackage()
+
+            if (!foregroundPackage.isNullOrBlank()) {
+                if (isQuotexTarget(foregroundPackage)) {
+                    if (hudView == null ||
+                        hudView?.visibility != View.VISIBLE
+                    ) {
+                        showHudOverlay()
+                    }
+                } else {
+                    hudView?.visibility = View.GONE
+                }
+            }
+
+            mainHandler.postDelayed(this, 900L)
+        }
+    }
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -193,6 +226,123 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
+    private fun startForegroundAppMonitor() {
+        if (foregroundMonitorStarted) return
+
+        foregroundMonitorStarted = true
+        mainHandler.removeCallbacks(foregroundAppMonitor)
+        mainHandler.post(foregroundAppMonitor)
+    }
+
+    private fun stopForegroundAppMonitor() {
+        foregroundMonitorStarted = false
+        mainHandler.removeCallbacks(foregroundAppMonitor)
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        return try {
+            val appOps = getSystemService(Context.APP_OPS_SERVICE)
+                as AppOpsManager
+
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    packageName
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    packageName
+                )
+            }
+
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getForegroundPackage(): String? {
+        if (!hasUsageAccess()) return null
+
+        return try {
+            val now = System.currentTimeMillis()
+            val events = usageStatsManager.queryEvents(
+                now - 24L * 60L * 60L * 1000L,
+                now
+            )
+
+            val event = UsageEvents.Event()
+            var currentPackage: String? = null
+
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        currentPackage = event.packageName
+                    }
+
+                    UsageEvents.Event.ACTIVITY_PAUSED -> {
+                        if (currentPackage == event.packageName) {
+                            currentPackage = null
+                        }
+                    }
+
+                    else -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                            @Suppress("DEPRECATION")
+                            when (event.eventType) {
+                                UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                                    currentPackage = event.packageName
+                                }
+
+                                UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                                    if (currentPackage == event.packageName) {
+                                        currentPackage = null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            currentPackage
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun isQuotexTarget(targetPackage: String): Boolean {
+        if (targetPackage == packageName) return false
+
+        if (targetPackage == "com.android.chrome") return true
+
+        if (targetPackage.contains("quotex", ignoreCase = true)) {
+            return true
+        }
+
+        return try {
+            val appInfo = packageManager.getApplicationInfo(
+                targetPackage,
+                0
+            )
+
+            val appLabel = packageManager
+                .getApplicationLabel(appInfo)
+                .toString()
+
+            appLabel.contains("quotex", ignoreCase = true) &&
+                !appLabel.contains("analyzer", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun startScreenCaptureAndHud(
         resultCode: Int,
         resultData: Intent
@@ -256,34 +406,11 @@ class ScreenAnalyzerService : Service() {
             )
         }
 
-        showHudOverlay()
+        startForegroundAppMonitor()
 
-        updateHudText(
-            "WAITING FOR SCREEN FRAME",
-            "0 callbacks • 0 frames",
-            "STARTING CAPTURE..."
-        )
-
-        // Listener must be attached BEFORE creating VirtualDisplay.
         reader.setOnImageAvailableListener(
             { imgReader ->
-
                 captureCallbackCount++
-
-                val callbacks = captureCallbackCount
-
-                // Show that Android has delivered a screen frame.
-                if (callbacks == 1) {
-                    mainHandler.post {
-                        if (isScanning && frameCount == 0) {
-                            updateHudText(
-                                "SCREEN FRAME RECEIVED",
-                                "$callbacks callback • analyzing",
-                                "READING CHART..."
-                            )
-                        }
-                    }
-                }
 
                 handleAvailableImage(
                     imgReader,
@@ -394,9 +521,7 @@ class ScreenAnalyzerService : Service() {
             try {
                 val result = pipeline.analyzeLiveBitmap(bitmap)
 
-                if (!isScanning) {
-                    return@launch
-                }
+                if (!isScanning) return@launch
 
                 val safeResult = result.copy(previewBitmap = null)
 
@@ -494,7 +619,6 @@ class ScreenAnalyzerService : Service() {
                 signalNotificationManager.buildForegroundNotification(summary)
             )
         } catch (_: Exception) {
-            // Keep capture running if notification refresh fails.
         }
     }
 
@@ -690,7 +814,8 @@ class ScreenAnalyzerService : Service() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 24)
             setBackgroundColor(0xE61A2633.toInt())
-            minimumWidth = (resources.displayMetrics.widthPixels * 0.62f).toInt()
+            minimumWidth =
+                (resources.displayMetrics.widthPixels * 0.62f).toInt()
             elevation = 12f
         }
 
@@ -762,6 +887,7 @@ class ScreenAnalyzerService : Service() {
 
     private fun stopCaptureResources() {
         isScanning = false
+        stopForegroundAppMonitor()
 
         try {
             imageReader?.setOnImageAvailableListener(null, null)
