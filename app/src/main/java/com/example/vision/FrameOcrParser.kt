@@ -1,7 +1,9 @@
+
 package com.example.vision
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.graphics.Color
 import com.example.model.OcrFrameReading
 import com.example.model.PriceScalePoint
 import com.google.mlkit.vision.common.InputImage
@@ -30,18 +32,25 @@ class FrameOcrParser {
         "CNY", "KRW", "ZAR", "SEK", "NOK", "PLN", "THB", "IDR", "ARS"
     )
 
+    private data class PriceCandidate(
+        val price: Double,
+        val box: Rect,
+    )
+
     suspend fun parseBitmap(
         bitmap: Bitmap,
         lastKnownPair: String? = null,
         lastKnownPrice: Double? = null,
     ): OcrFrameReading {
         val elements = recognizeWithTimeout(bitmap)
+
         return parseElements(
             elements = elements,
             imageWidth = bitmap.width,
             imageHeight = bitmap.height,
             lastKnownPair = lastKnownPair,
             lastKnownPrice = lastKnownPrice,
+            sourceBitmap = bitmap
         )
     }
 
@@ -52,9 +61,11 @@ class FrameOcrParser {
             suspendCancellableCoroutine { cont ->
                 try {
                     val image = InputImage.fromBitmap(bitmap, 0)
+
                     recognizer.process(image)
                         .addOnSuccessListener { visionText: Text ->
                             val items = mutableListOf<OcrTextElement>()
+
                             for (block in visionText.textBlocks) {
                                 for (line in block.lines) {
                                     items.add(
@@ -65,6 +76,7 @@ class FrameOcrParser {
                                     )
                                 }
                             }
+
                             if (cont.isActive) {
                                 cont.resume(
                                     items.distinctBy {
@@ -78,29 +90,45 @@ class FrameOcrParser {
                             }
                         }
                         .addOnFailureListener {
-                            if (cont.isActive) cont.resume(emptyList())
+                            if (cont.isActive) {
+                                cont.resume(emptyList())
+                            }
                         }
                 } catch (_: Exception) {
-                    if (cont.isActive) cont.resume(emptyList())
+                    if (cont.isActive) {
+                        cont.resume(emptyList())
+                    }
                 }
             }
         } ?: emptyList()
     }
 
-    private fun extractCurrencyPairFromText(rawText: String): Pair<String, Boolean>? {
+    private fun extractCurrencyPairFromText(
+        rawText: String
+    ): Pair<String, Boolean>? {
+
         val upper = rawText.uppercase()
         val hasOtc = Regex("""\bOTC\b""").containsMatchIn(upper)
 
         val cleaned = upper
             .replace("|", "/")
             .replace("\\", "/")
-            .replace(Regex("""(?<=[A-Z]{3})\s*[/\-_1lI|]+\s*(?=[A-Z]{3})"""), "/")
+            .replace(
+                Regex("""(?<=[A-Z]{3})\s*[/\-_1lI|]+\s*(?=[A-Z]{3})"""),
+                "/"
+            )
 
-        val directMatch = Regex("""\b([A-Z]{3})\s*/\s*([A-Z]{3})\b""").find(cleaned)
+        val directMatch = Regex(
+            """\b([A-Z]{3})\s*/\s*([A-Z]{3})\b"""
+        ).find(cleaned)
+
         if (directMatch != null) {
             val c1 = directMatch.groupValues[1]
             val c2 = directMatch.groupValues[2]
-            if (c1 != c2 && (c1 in knownCurrencies || c2 in knownCurrencies)) {
+
+            if (c1 != c2 &&
+                (c1 in knownCurrencies || c2 in knownCurrencies)
+            ) {
                 return ("$c1/$c2") to hasOtc
             }
         }
@@ -108,12 +136,18 @@ class FrameOcrParser {
         val compactLetters = Regex("""[A-Z]{6,}""").findAll(
             upper.replace(Regex("""\bOTC\b"""), " ")
         )
-        for (m in compactLetters) {
-            val token = m.value
+
+        for (match in compactLetters) {
+            val token = match.value
+
             if (token.length >= 6) {
                 val c1 = token.substring(0, 3)
                 val c2 = token.substring(3, 6)
-                if (c1 != c2 && c1 in knownCurrencies && c2 in knownCurrencies) {
+
+                if (c1 != c2 &&
+                    c1 in knownCurrencies &&
+                    c2 in knownCurrencies
+                ) {
                     return ("$c1/$c2") to hasOtc
                 }
             }
@@ -128,7 +162,9 @@ class FrameOcrParser {
         imageHeight: Int,
         lastKnownPair: String? = null,
         lastKnownPrice: Double? = null,
+        sourceBitmap: Bitmap? = null,
     ): OcrFrameReading {
+
         val safeWidth = imageWidth.coerceAtLeast(1)
         val safeHeight = imageHeight.coerceAtLeast(1)
 
@@ -137,57 +173,83 @@ class FrameOcrParser {
             .filter { it.isNotBlank() }
             .distinct()
 
+        // PAIR DETECTION
+
         var detectedPair: String? = null
         var isOtc = false
 
-        val sortedByTop = elements.sortedBy { it.boundingBox?.top ?: 0 }
-        val searchOrder = sortedByTop.filter {
-            val box = it.boundingBox
-            box == null || box.top <= safeHeight * 0.50f
-        } + sortedByTop.filter {
-            val box = it.boundingBox
-            box != null && box.top > safeHeight * 0.50f
+        val sortedByTop = elements.sortedBy {
+            it.boundingBox?.top ?: 0
         }
+
+        val searchOrder =
+            sortedByTop.filter {
+                val box = it.boundingBox
+                box == null || box.top <= safeHeight * 0.50f
+            } +
+            sortedByTop.filter {
+                val box = it.boundingBox
+                box != null && box.top > safeHeight * 0.50f
+            }
 
         for (element in searchOrder) {
             val found = extractCurrencyPairFromText(element.text)
+
             if (found != null) {
                 val (basePair, otcInLine) = found
+
                 isOtc = otcInLine
-                detectedPair = if (isOtc) "$basePair (OTC)" else basePair
+                detectedPair = if (isOtc) {
+                    "$basePair (OTC)"
+                } else {
+                    basePair
+                }
                 break
             }
         }
 
         if (detectedPair != null && !isOtc) {
-            isOtc = elements.any { el ->
-                val box = el.boundingBox
-                val topOk = box == null || box.top <= safeHeight * 0.45f
-                topOk && Regex("""\bOTC\b""", RegexOption.IGNORE_CASE).containsMatchIn(el.text)
+            isOtc = elements.any { element ->
+                val box = element.boundingBox
+                val topOk = box == null ||
+                    box.top <= safeHeight * 0.45f
+
+                topOk &&
+                    Regex(
+                        """\bOTC\b""",
+                        RegexOption.IGNORE_CASE
+                    ).containsMatchIn(element.text)
             }
+
             if (isOtc && !detectedPair.contains("OTC")) {
                 detectedPair = "$detectedPair (OTC)"
             }
         }
 
-        val cleanLastPair = lastKnownPair
-            ?.takeIf {
-                it.isNotBlank() &&
-                    !it.contains("Fallback", true) &&
-                    !it.contains("N/A", true) &&
-                    !it.contains("CHART PAIR", true)
-            }
-
-        if (detectedPair == null && cleanLastPair != null) {
-            isOtc = Regex("""\bOTC\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanLastPair)
+        val cleanLastPair = lastKnownPair?.takeIf {
+            it.isNotBlank() &&
+                !it.contains("Fallback", true) &&
+                !it.contains("N/A", true) &&
+                !it.contains("CHART PAIR", true)
         }
 
-        // 2. Timeframe & countdown detection
+        if (detectedPair == null && cleanLastPair != null) {
+            isOtc = Regex(
+                """\bOTC\b""",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(cleanLastPair)
+        }
+
+        // TIMEFRAME AND COUNTDOWN
+
         val timeframeRegex = Regex(
             """\b(M1|1\s*M(?:IN)?|S5|5\s*S|15\s*S|30\s*S|M5|5\s*M)\b""",
             RegexOption.IGNORE_CASE
         )
-        val countdownRegex = Regex("""\b(?:[0-5]?\d:[0-5]\d|[0-5]?\d\s*[sS])\b""")
+
+        val countdownRegex = Regex(
+            """\b(?:[0-5]?\d:[0-5]\d|[0-5]?\d\s*[sS])\b"""
+        )
 
         var timeframe = "M1"
         var timeframeDetected = false
@@ -195,10 +257,15 @@ class FrameOcrParser {
 
         for (element in elements) {
             val text = element.text.trim()
+
             if (!timeframeDetected) {
                 val match = timeframeRegex.find(text)
+
                 if (match != null) {
-                    val value = match.value.uppercase().replace(" ", "")
+                    val value = match.value
+                        .uppercase()
+                        .replace(" ", "")
+
                     timeframe = when (value) {
                         "1M", "1MIN" -> "M1"
                         "5M" -> "M5"
@@ -207,90 +274,163 @@ class FrameOcrParser {
                         "30S" -> "30S"
                         else -> value
                     }
+
                     timeframeDetected = true
                 }
             }
+
             if (countdown == null) {
                 countdown = countdownRegex.find(text)?.value
             }
         }
 
-        // 3. Price extraction — صرف دائیں طرف کی price axis سے قیمت لیں
-        val priceRegex = Regex("""(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)""")
+        // PRICE DETECTION
 
-        val candidatePrices = mutableListOf<Pair<Double, Rect?>>()
+        val priceRegex = Regex(
+            """(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)"""
+        )
+
+        val candidatePrices = mutableListOf<PriceCandidate>()
         val rawScalePoints = mutableListOf<PriceScalePoint>()
 
         for (element in elements) {
-            val box = element.boundingBox
+            val box = element.boundingBox ?: continue
             val compactText = element.text.replace(" ", "")
-            val matches = priceRegex.findAll(compactText)
 
-            for (match in matches) {
-                val value = match.value.replace(",", ".").toDoubleOrNull() ?: continue
-                if (!value.isFinite() || value <= 0.0) continue
+            for (match in priceRegex.findAll(compactText)) {
+                val value = match.value
+                    .replace(",", ".")
+                    .toDoubleOrNull()
+                    ?: continue
 
-                if (box != null) {
-                    val isRightPriceAxis = box.centerX() >= safeWidth * 0.75f
-                    val isChartArea = box.centerY() >= safeHeight * 0.08f &&
-                        box.centerY() <= safeHeight * 0.85f
+                if (!value.isFinite() || value <= 0.0) {
+                    continue
+                }
 
-                    if (isRightPriceAxis && isChartArea) {
-                        candidatePrices.add(value to box)
-                        rawScalePoints.add(
-                            PriceScalePoint(
-                                yPixel = box.centerY().toFloat(),
-                                price = value
-                            )
+                // Keep OCR candidates restricted to the right-side
+                // chart price axis, excluding most account UI values.
+                val isRightPriceAxis =
+                    box.centerX() >= safeWidth * 0.75f
+
+                val isChartArea =
+                    box.centerY() >= safeHeight * 0.08f &&
+                    box.centerY() <= safeHeight * 0.85f
+
+                if (isRightPriceAxis && isChartArea) {
+                    candidatePrices.add(
+                        PriceCandidate(value, Rect(box))
+                    )
+
+                    rawScalePoints.add(
+                        PriceScalePoint(
+                            yPixel = box.centerY().toFloat(),
+                            price = value
                         )
-                    }
+                    )
                 }
             }
         }
 
+        val uniqueCandidates = candidatePrices.distinctBy {
+            Triple(
+                it.price,
+                it.box.centerX(),
+                it.box.centerY()
+            )
+        }
+
         val sortedTicks = rawScalePoints
-            .filter { it.price.isFinite() && it.price > 0.0 && it.yPixel.isFinite() }
+            .filter {
+                it.price.isFinite() &&
+                    it.price > 0.0 &&
+                    it.yPixel.isFinite()
+            }
             .sortedBy { it.yPixel }
             .distinctBy { it.price }
 
         val validScaleTicks = filterMonotonicScale(sortedTicks)
 
-        // 4. Current price selection — صرف اسکرین پر پڑھی گئی قیمت لیں، فرضی/پرانی fallback نہیں
-        val referencePrice = validScaleTicks
-            .takeIf { it.isNotEmpty() }
-            ?.let { ticks -> ticks.map { it.price }.sorted()[ticks.size / 2] }
+        // ACTIVE BLUE PRICE BADGE DETECTION
 
-        val filteredPrices = candidatePrices.filter { item ->
-            val ref = referencePrice
-            ref == null || abs(item.first - ref) <= ref * 0.15
+        val blueBadgeCandidates = if (
+            sourceBitmap != null &&
+            !sourceBitmap.isRecycled
+        ) {
+            uniqueCandidates.mapNotNull { candidate ->
+                val score = blueBadgeScore(
+                    bitmap = sourceBitmap,
+                    textBox = candidate.box
+                )
+
+                if (score >= 0.12) {
+                    candidate to score
+                } else {
+                    null
+                }
+            }
+        } else {
+            emptyList()
         }
 
-        val currentPriceFromScreen: Double? = filteredPrices
-            .minByOrNull { item ->
-                val box = item.second
-                abs((box?.centerY() ?: safeHeight / 2) - safeHeight * 0.5f)
+        val currentPriceFromScreen: Double? = when {
+            blueBadgeCandidates.isNotEmpty() -> {
+                blueBadgeCandidates
+                    .maxByOrNull { it.second }
+                    ?.first
+                    ?.price
             }
-            ?.first
-            ?.takeIf { it.isFinite() && it > 0.0 }
 
-        // 5. Clarity calculation
+            uniqueCandidates.size == 1 -> {
+                uniqueCandidates.first().price
+            }
+
+            else -> {
+                // Multiple ordinary scale labels are ambiguous.
+                // Never guess the current price from their vertical center.
+                null
+            }
+        }?.takeIf {
+            it.isFinite() && it > 0.0
+        }
+
+        // OCR CLARITY
+
         var clarity = 0.0
-        if (detectedPair != null) clarity += 0.35
-        if (currentPriceFromScreen != null) clarity += 0.35
+
+        if (detectedPair != null) {
+            clarity += 0.35
+        }
+
+        if (currentPriceFromScreen != null) {
+            clarity += 0.35
+        }
+
         if (validScaleTicks.size >= 2) {
             clarity += 0.15
-        } else if (validScaleTicks.size == 1 || currentPriceFromScreen != null) {
+        } else if (
+            validScaleTicks.size == 1 ||
+            currentPriceFromScreen != null
+        ) {
             clarity += 0.10
         }
-        if (timeframeDetected || countdown != null) clarity += 0.15
+
+        if (timeframeDetected || countdown != null) {
+            clarity += 0.15
+        }
 
         clarity = clarity.coerceIn(0.0, 1.0)
 
-        val usedFallback = (detectedPair == null && currentPriceFromScreen == null)
+        val usedFallback =
+            detectedPair == null &&
+                currentPriceFromScreen == null
 
         val effectivePair = detectedPair
             ?: cleanLastPair
-            ?: if (currentPriceFromScreen != null) "QUOTEX M1" else "WAITING CHART"
+            ?: if (currentPriceFromScreen != null) {
+                "QUOTEX M1"
+            } else {
+                "WAITING CHART"
+            }
 
         return OcrFrameReading(
             pairName = effectivePair,
@@ -305,38 +445,136 @@ class FrameOcrParser {
         )
     }
 
+    /**
+     * Checks the pixels surrounding an OCR price label.
+     * Quotex's active price badge is expected to have a blue background.
+     * The OCR text itself is excluded from the measurement so that
+     * white digits do not reduce the blue-background score.
+     */
+    private fun blueBadgeScore(
+        bitmap: Bitmap,
+        textBox: Rect,
+    ): Double {
+
+        if (bitmap.isRecycled ||
+            bitmap.width <= 0 ||
+            bitmap.height <= 0
+        ) {
+            return 0.0
+        }
+
+        val paddingX = (textBox.height() * 0.75f)
+            .toInt()
+            .coerceAtLeast(5)
+
+        val paddingY = (textBox.height() * 0.55f)
+            .toInt()
+            .coerceAtLeast(4)
+
+        val left = (textBox.left - paddingX).coerceAtLeast(0)
+        val right = (textBox.right + paddingX)
+            .coerceAtMost(bitmap.width)
+
+        val top = (textBox.top - paddingY).coerceAtLeast(0)
+        val bottom = (textBox.bottom + paddingY)
+            .coerceAtMost(bitmap.height)
+
+        if (right <= left || bottom <= top) {
+            return 0.0
+        }
+
+        var bluePixels = 0
+        var sampledPixels = 0
+
+        val innerLeft = textBox.left.coerceIn(left, right)
+        val innerRight = textBox.right.coerceIn(left, right)
+        val innerTop = textBox.top.coerceIn(top, bottom)
+        val innerBottom = textBox.bottom.coerceIn(top, bottom)
+
+        for (y in top until bottom) {
+            for (x in left until right) {
+
+                // Measure the surrounding badge area, not the text.
+                val insideText =
+                    x >= innerLeft &&
+                    x < innerRight &&
+                    y >= innerTop &&
+                    y < innerBottom
+
+                if (insideText) continue
+
+                val pixel = bitmap.getPixel(x, y)
+
+                val red = Color.red(pixel)
+                val green = Color.green(pixel)
+                val blue = Color.blue(pixel)
+
+                sampledPixels++
+
+                val isBlue =
+                    blue >= 100 &&
+                    blue > red * 1.25 &&
+                    blue > green * 1.05
+
+                if (isBlue) {
+                    bluePixels++
+                }
+            }
+        }
+
+        if (sampledPixels == 0) {
+            return 0.0
+        }
+
+        return bluePixels.toDouble() / sampledPixels.toDouble()
+    }
+
     private fun filterMonotonicScale(
         ticks: List<PriceScalePoint>,
     ): List<PriceScalePoint> {
+
         if (ticks.size <= 1) return ticks
 
         val prices = ticks
             .map { it.price }
-            .filter { it.isFinite() && it > 0.0 }
+            .filter {
+                it.isFinite() && it > 0.0
+            }
             .sorted()
 
-        if (prices.isEmpty()) return emptyList()
+        if (prices.isEmpty()) {
+            return emptyList()
+        }
 
         val median = prices[prices.size / 2]
+
         val bandFiltered = ticks.filter {
             it.price.isFinite() &&
                 it.price > 0.0 &&
                 abs(it.price - median) <= median * 0.15
         }
 
-        if (bandFiltered.size <= 1) return bandFiltered
+        if (bandFiltered.size <= 1) {
+            return bandFiltered
+        }
 
         val monotonic = mutableListOf<PriceScalePoint>()
+
         for (point in bandFiltered) {
             if (monotonic.isEmpty()) {
                 monotonic.add(point)
             } else {
                 val previous = monotonic.last()
-                if (point.yPixel > previous.yPixel + 2f && point.price < previous.price) {
+
+                if (
+                    point.yPixel > previous.yPixel + 2f &&
+                    point.price < previous.price
+                ) {
                     monotonic.add(point)
                 }
             }
         }
+
         return monotonic
     }
 }
