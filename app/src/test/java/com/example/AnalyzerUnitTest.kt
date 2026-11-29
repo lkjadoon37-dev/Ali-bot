@@ -154,7 +154,10 @@ class AnalyzerUnitTest {
           listOf(
             OcrTextElement("EUR/USD (OTC)", null),
             OcrTextElement("M1 00:41", null),
-            OcrTextElement("1.08500", null),
+            OcrTextElement(
+    "1.08500",
+    android.graphics.Rect(900, 300, 980, 330)
+),
           ),
         imageWidth = 1080,
         imageHeight = 720,
