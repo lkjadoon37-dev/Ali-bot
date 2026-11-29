@@ -16,10 +16,12 @@ class FrameAnalysisPipeline(
     private val signalEngine: SignalEngine = SignalEngine(),
 ) {
 
+    companion object {
+        private const val MIN_LIVE_CANDLES = 12
+    }
+
     private var lastKnownPair: String? = null
     private var lastKnownPrice: Double? = null
-
-    private val rollingLiveCandles = mutableListOf<Candle>()
 
     suspend fun analyzeLiveBitmap(
         bitmap: Bitmap
@@ -70,7 +72,7 @@ class FrameAnalysisPipeline(
             mode == AnalyzerMode.LIVE_SCREEN_SCAN ||
                 mode == AnalyzerMode.CAPTURED_FRAME
 
-        // STEP 1: Read current screen using OCR
+        // STEP 1: Read the current screen.
         val ocrReading = try {
             ocrParser.parseBitmap(
                 bitmap = bitmap,
@@ -95,29 +97,42 @@ class FrameAnalysisPipeline(
             )
         }
 
-        // STEP 2: Keep only freshly detected price
+        // STEP 2: Accept only a fresh, valid OCR price.
         val freshOcrPrice = ocrReading.currentPrice?.takeIf {
             it.isFinite() && it > 0.0
         }
 
         if (isLiveMode) {
 
-            if (
-                ocrReading.pairName.isNotBlank() &&
-                !ocrReading.pairName.contains("WAITING", true) &&
-                !ocrReading.pairName.contains("Fallback", true)
-            ) {
-                lastKnownPair = ocrReading.pairName
+            val detectedPair = ocrReading.pairName.trim()
+
+            val isUsablePair =
+                detectedPair.contains("/") &&
+                    !detectedPair.contains("WAITING", true) &&
+                    !detectedPair.contains("FALLBACK", true)
+
+            if (isUsablePair) {
+
+                val previousPair = lastKnownPair
+
+                // Never carry an old pair's price into a new pair.
+                if (
+                    previousPair != null &&
+                    !previousPair.equals(detectedPair, ignoreCase = true)
+                ) {
+                    lastKnownPrice = null
+                }
+
+                lastKnownPair = detectedPair
             }
 
-            // Save price only when OCR actually reads a new value.
             if (freshOcrPrice != null && !ocrReading.usedFallback) {
                 lastKnownPrice = freshOcrPrice
             }
         }
 
-        // Old price may help candle extraction,
-        // but must NEVER be displayed as a newly detected price.
+        // Old price is only an extraction hint.
+        // It is never returned as a fresh live price.
         val anchorPrice =
             freshOcrPrice ?: if (isLiveMode) {
                 lastKnownPrice
@@ -125,7 +140,7 @@ class FrameAnalysisPipeline(
                 null
             }
 
-        // STEP 3: Extract candles
+        // STEP 3: Extract real screen candles.
         val visionResult = try {
             visionExtractor.extractCandles(
                 bitmap = bitmap,
@@ -139,60 +154,60 @@ class FrameAnalysisPipeline(
             )
         }
 
-        val extractedCandles = visionResult.candles
+        // Reject invalid OHLC data before analysis.
+        val extractedCandles = sanitizeCandles(
+            visionResult.candles
+        )
+
         val sampleMode = mode == AnalyzerMode.SAMPLE_SCENARIO
 
         val candlesToAnalyze: List<Candle>
         var insufficientData = false
 
-        // STEP 4: Select candle data
+        // STEP 4: Select reliable candle data.
         when {
 
             fallbackCandles != null &&
                 (sampleMode || mode == AnalyzerMode.OCR_FALLBACK) -> {
-                candlesToAnalyze = fallbackCandles
-            }
 
-            extractedCandles.size >= 8 -> {
-                candlesToAnalyze = extractedCandles
+                candlesToAnalyze = sanitizeCandles(fallbackCandles)
 
-                if (isLiveMode) {
-                    updateRollingBuffer(extractedCandles)
+                if (candlesToAnalyze.isEmpty()) {
+                    insufficientData = true
                 }
             }
 
-            isLiveMode && extractedCandles.isNotEmpty() -> {
-                insufficientData = true
-                candlesToAnalyze = extractedCandles
-            }
-
             isLiveMode -> {
-                insufficientData = true
-                candlesToAnalyze = emptyList()
+
+                if (extractedCandles.size >= MIN_LIVE_CANDLES) {
+                    candlesToAnalyze = extractedCandles
+                } else {
+                    insufficientData = true
+                    candlesToAnalyze = extractedCandles
+                }
             }
 
             else -> {
-                insufficientData = true
 
-                candlesToAnalyze =
-                    if (extractedCandles.isNotEmpty()) {
-                        extractedCandles
-                    } else {
-                        buildNeutralFallbackSeries(
-                            anchorPrice ?: 1.0850
-                        )
-                    }
+                candlesToAnalyze = extractedCandles
+
+                if (candlesToAnalyze.isEmpty()) {
+                    insufficientData = true
+                }
             }
         }
 
-        // STEP 5: Never put an old price into fresh OCR data
+        // STEP 5: Require fresh price and enough live candles.
         val freshPriceMissing =
             isLiveMode && freshOcrPrice == null
 
-        val effectiveOcr = if (
-            insufficientData || freshPriceMissing ||
-            candlesToAnalyze.isEmpty()
-        ) {
+        val mustUseFallback =
+            insufficientData ||
+                freshPriceMissing ||
+                candlesToAnalyze.isEmpty()
+
+        val effectiveOcr = if (mustUseFallback) {
+
             ocrReading.copy(
                 currentPrice = if (isLiveMode) {
                     freshOcrPrice
@@ -203,9 +218,11 @@ class FrameAnalysisPipeline(
                     ocrReading.ocrClarityScore,
                     if (freshPriceMissing) 0.10 else 0.15
                 ),
-                usedFallback = isLiveMode || ocrReading.usedFallback
+                usedFallback = true
             )
+
         } else {
+
             ocrReading.copy(
                 currentPrice = freshOcrPrice
             )
@@ -214,42 +231,40 @@ class FrameAnalysisPipeline(
         val effectiveMode = if (
             !sampleMode &&
             (
-                insufficientData ||
-                    effectiveOcr.usedFallback ||
-                    candlesToAnalyze.isEmpty() ||
-                    freshPriceMissing
-                )
+                mustUseFallback ||
+                    effectiveOcr.usedFallback
+            )
         ) {
             AnalyzerMode.OCR_FALLBACK
         } else {
             mode
         }
 
-        // STEP 6: Prevent empty candle crashes
+        // STEP 6: Keep the engine safe from empty-list crashes.
+        // This neutral series is never treated as real screen data.
         val evaluationCandles =
             if (candlesToAnalyze.isEmpty()) {
                 buildNeutralFallbackSeries(
-                    anchorPrice ?: 1.0850
+                    anchorPrice ?: 1.0
                 )
             } else {
                 candlesToAnalyze
             }
 
-        // STEP 7: Calculate signal
+        // STEP 7: Calculate signal.
+        // Any missing price or insufficient live candles forces WAIT.
         val result = signalEngine.evaluateFrame(
             candles = evaluationCandles,
             ocrReading = effectiveOcr,
             mode = effectiveMode,
             priceIsNormalizedFallback =
                 visionResult.priceIsNormalizedFallback ||
-                    insufficientData ||
-                    candlesToAnalyze.isEmpty() ||
+                    mustUseFallback ||
                     fallbackCandles != null ||
                     freshPriceMissing
         )
 
-        // STEP 8: Return only fresh live OCR price.
-        // Zero means no fresh price was detected.
+        // STEP 8: Return only the freshly detected live price.
         val cleanedPrice = if (isLiveMode) {
             freshOcrPrice ?: 0.0
         } else {
@@ -262,13 +277,55 @@ class FrameAnalysisPipeline(
         )
     }
 
-    private fun updateRollingBuffer(
-        newCandles: List<Candle>
-    ) {
-        rollingLiveCandles.clear()
-        rollingLiveCandles.addAll(
-            newCandles.takeLast(32)
-        )
+    private fun sanitizeCandles(
+        candles: List<Candle>
+    ): List<Candle> {
+
+        return candles.mapNotNull { candle ->
+
+            val values = listOf(
+                candle.open,
+                candle.high,
+                candle.low,
+                candle.close
+            )
+
+            if (values.any {
+                    !it.isFinite() || it <= 0.0
+                }
+            ) {
+                return@mapNotNull null
+            }
+
+            val actualHigh = maxOf(
+                candle.open,
+                candle.close
+            )
+
+            val actualLow = minOf(
+                candle.open,
+                candle.close
+            )
+
+            if (
+                candle.high < actualHigh ||
+                candle.low > actualLow ||
+                candle.high <= candle.low
+            ) {
+                return@mapNotNull null
+            }
+
+            val safeVolume = candle.volume.takeIf {
+                it.isFinite() && it > 0.0
+            } ?: 1.0
+
+            candle.copy(
+                index = 0,
+                volume = safeVolume
+            )
+        }.mapIndexed { index, candle ->
+            candle.copy(index = index)
+        }
     }
 
     private fun buildNeutralFallbackSeries(
@@ -277,7 +334,7 @@ class FrameAnalysisPipeline(
 
         val safeAnchor = anchor.takeIf {
             it.isFinite() && it > 0.0
-        } ?: 1.0850
+        } ?: 1.0
 
         val step = safeAnchor * 0.0002
 
@@ -286,7 +343,7 @@ class FrameAnalysisPipeline(
                 index = index,
                 open = safeAnchor,
                 high = safeAnchor + step,
-                low = safeAnchor - step,
+                low = (safeAnchor - step).coerceAtLeast(0.000001),
                 close = safeAnchor,
                 volume = 1.0
             )
