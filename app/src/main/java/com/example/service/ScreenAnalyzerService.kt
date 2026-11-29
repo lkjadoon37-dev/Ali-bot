@@ -85,6 +85,10 @@ class ScreenAnalyzerService : Service() {
     private var isScanning = false
 
     private var frameCount = 0
+
+    @Volatile
+    private var captureCallbackCount = 0
+
     private var lastProcessTimeMs = 0L
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -199,9 +203,10 @@ class ScreenAnalyzerService : Service() {
             mediaProjectionManager?.getMediaProjection(resultCode, resultData)
 
         if (projection == null) {
+            showHudOverlay()
             updateHudText(
                 "PROJECTION FAILED",
-                "$frameCount frames",
+                "0 frames",
                 "RETRY SCAN"
             )
             return
@@ -239,20 +244,84 @@ class ScreenAnalyzerService : Service() {
 
         imageReader = reader
 
-        virtualDisplay = projection.createVirtualDisplay(
-            "QuotexM1VirtualDisplay",
-            width,
-            height,
-            density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader.surface,
-            null,
+        isScanning = true
+        frameCount = 0
+        captureCallbackCount = 0
+        lastProcessTimeMs = 0L
+
+        AnalyzerStateHolder.updateScanStatus {
+            it.copy(
+                isScanning = true,
+                statusMessage = "Waiting for screen frame"
+            )
+        }
+
+        showHudOverlay()
+
+        updateHudText(
+            "WAITING FOR SCREEN FRAME",
+            "0 callbacks • 0 frames",
+            "STARTING CAPTURE..."
+        )
+
+        // Listener must be attached BEFORE creating VirtualDisplay.
+        reader.setOnImageAvailableListener(
+            { imgReader ->
+
+                captureCallbackCount++
+
+                val callbacks = captureCallbackCount
+
+                // Show that Android has delivered a screen frame.
+                if (callbacks == 1) {
+                    mainHandler.post {
+                        if (isScanning && frameCount == 0) {
+                            updateHudText(
+                                "SCREEN FRAME RECEIVED",
+                                "$callbacks callback • analyzing",
+                                "READING CHART..."
+                            )
+                        }
+                    }
+                }
+
+                handleAvailableImage(
+                    imgReader,
+                    width,
+                    height
+                )
+            },
             handler
         )
 
-        isScanning = true
-        frameCount = 0
-        lastProcessTimeMs = 0L
+        try {
+            virtualDisplay = projection.createVirtualDisplay(
+                "QuotexM1VirtualDisplay",
+                width,
+                height,
+                density,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                handler
+            )
+        } catch (error: Exception) {
+            updateErrorStatus(
+                "Virtual display failed: ${error.message ?: "unknown error"}"
+            )
+            stopCaptureResources()
+            return
+        }
+
+        if (virtualDisplay == null) {
+            updateHudText(
+                "VIRTUAL DISPLAY FAILED",
+                "0 callbacks • 0 frames",
+                "STOP AND RETRY SCAN"
+            )
+            stopCaptureResources()
+            return
+        }
 
         AnalyzerStateHolder.updateScanStatus {
             it.copy(
@@ -260,21 +329,6 @@ class ScreenAnalyzerService : Service() {
                 statusMessage = "Live screen capture active"
             )
         }
-
-        showHudOverlay()
-
-        updateHudText(
-            "WAITING FOR PAIR",
-            "0 frames • Price: --",
-            "ANALYZING CHART..."
-        )
-
-        reader.setOnImageAvailableListener(
-            { imgReader ->
-                handleAvailableImage(imgReader, width, height)
-            },
-            handler
-        )
     }
 
     private fun handleAvailableImage(
@@ -303,7 +357,15 @@ class ScreenAnalyzerService : Service() {
             return
         }
 
-        val image = imgReader.acquireLatestImage()
+        val image = try {
+            imgReader.acquireLatestImage()
+        } catch (error: Exception) {
+            analysisInProgress.set(false)
+            updateErrorStatus(
+                "Image acquire failed: ${error.message ?: "unknown error"}"
+            )
+            return
+        }
 
         if (image == null) {
             analysisInProgress.set(false)
@@ -414,7 +476,7 @@ class ScreenAnalyzerService : Service() {
             if (isScanning) {
                 updateHudText(
                     "LIVE SCANNING",
-                    "$frameCount frames",
+                    "$captureCallbackCount callbacks • $frameCount frames",
                     "WAIT / $message"
                 )
             }
