@@ -70,25 +70,39 @@ object SignalConfirmationEngine {
     return Pair(true, "Signal window open ($seconds seconds left)")
   }
 
+  /**
+   * Accept only an M1 candle countdown:
+   *   00:59 through 00:00
+   *   or an explicit seconds value such as 41s.
+   *
+   * Reject full clock times such as 20:08:27,
+   * expiry times such as 20:10, and unlabelled
+   * numbers that could be unrelated screen text.
+   */
   private fun extractCountdownSeconds(raw: String?): Int? {
     if (raw.isNullOrBlank()) return null
 
     val cleaned = raw.trim()
-    val parts = cleaned.split(":")
 
-    val secondsText = when (parts.size) {
-      1 -> parts[0]
-      2 -> parts[1]
-      else -> return null
+    val mmSsMatch = Regex("""^00:([0-5]\d)$""")
+      .matchEntire(cleaned)
+
+    if (mmSsMatch != null) {
+      return mmSsMatch.groupValues[1]
+        .toIntOrNull()
+        ?.takeIf { it in 0..59 }
     }
 
-    val digits = secondsText.filter { it.isDigit() }
+    val secondsMatch = Regex("""^([0-5]?\d)\s*[sS]$""")
+      .matchEntire(cleaned)
 
-    if (digits.isEmpty()) return null
+    if (secondsMatch != null) {
+      return secondsMatch.groupValues[1]
+        .toIntOrNull()
+        ?.takeIf { it in 0..59 }
+    }
 
-    val seconds = digits.toIntOrNull() ?: return null
-
-    return seconds.takeIf { it in 0..59 }
+    return null
   }
 
   fun evaluate(
