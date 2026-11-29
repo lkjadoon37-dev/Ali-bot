@@ -1,10 +1,8 @@
+
 package com.example.service
 
 import android.app.Activity
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -32,9 +30,15 @@ import android.view.WindowManager
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.app.NotificationCompat
-import com.example.MainActivity
-import com.example.R
+import com.example.data.AnalyzerStateHolder
+import com.example.vision.FrameAnalysisPipeline
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ScreenAnalyzerService : Service() {
 
@@ -50,12 +54,19 @@ class ScreenAnalyzerService : Service() {
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 
-        private const val CHANNEL_ID = "quotex_m1_scan_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val SCAN_INTERVAL_MS = 1000L
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val analysisScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val pipeline = FrameAnalysisPipeline()
+    private lateinit var signalNotificationManager: SignalNotificationManager
+
+    private val analysisInProgress = AtomicBoolean(false)
+
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
 
@@ -72,6 +83,7 @@ class ScreenAnalyzerService : Service() {
 
     @Volatile
     private var isScanning = false
+
     private var frameCount = 0
     private var lastProcessTimeMs = 0L
 
@@ -85,17 +97,30 @@ class ScreenAnalyzerService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        mediaProjectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        createNotificationChannel()
+
+        mediaProjectionManager =
+            getSystemService(Context.MEDIA_PROJECTION_SERVICE)
+                as MediaProjectionManager
+
+        windowManager =
+            getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+        signalNotificationManager = SignalNotificationManager(this)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+
         when (intent?.action) {
+
             ACTION_STOP, ACTION_STOP_SCAN -> {
                 stopScanningInternal()
                 return START_NOT_STICKY
             }
+
             ACTION_TOGGLE_HUD -> {
                 if (hudView?.visibility == View.VISIBLE) {
                     hudView?.visibility = View.GONE
@@ -104,19 +129,29 @@ class ScreenAnalyzerService : Service() {
                 }
                 return START_NOT_STICKY
             }
+
             ACTION_HIDE_HUD -> {
                 hudView?.visibility = View.GONE
                 return START_NOT_STICKY
             }
+
             ACTION_START, ACTION_START_SCAN, null -> {
-                val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-                    ?: Activity.RESULT_CANCELED
-                val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent?.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent?.getParcelableExtra(EXTRA_RESULT_DATA)
-                }
+
+                val resultCode = intent?.getIntExtra(
+                    EXTRA_RESULT_CODE,
+                    Activity.RESULT_CANCELED
+                ) ?: Activity.RESULT_CANCELED
+
+                val resultData: Intent? =
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        intent?.getParcelableExtra(
+                            EXTRA_RESULT_DATA,
+                            Intent::class.java
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        intent?.getParcelableExtra(EXTRA_RESULT_DATA)
+                    }
 
                 startForegroundServiceSafely()
 
@@ -124,16 +159,25 @@ class ScreenAnalyzerService : Service() {
                     startScreenCaptureAndHud(resultCode, resultData)
                 } else {
                     showHudOverlay()
-                    updateHudText("SCAN READY", "0 frames", "WAITING FOR PROJECTION")
+                    updateHudText(
+                        "SCAN READY",
+                        "0 frames",
+                        "WAITING FOR PROJECTION"
+                    )
                     stopSelf()
                 }
             }
         }
+
         return START_NOT_STICKY
     }
 
     private fun startForegroundServiceSafely() {
-        val notification = buildNotification("Quotex M1 Live Scan active")
+        val notification =
+            signalNotificationManager.buildForegroundNotification(
+                "Quotex M1 Live Scan active"
+            )
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 NOTIFICATION_ID,
@@ -145,12 +189,21 @@ class ScreenAnalyzerService : Service() {
         }
     }
 
-    private fun startScreenCaptureAndHud(resultCode: Int, resultData: Intent) {
+    private fun startScreenCaptureAndHud(
+        resultCode: Int,
+        resultData: Intent
+    ) {
         stopCaptureResources()
 
-        val projection = mediaProjectionManager?.getMediaProjection(resultCode, resultData)
+        val projection =
+            mediaProjectionManager?.getMediaProjection(resultCode, resultData)
+
         if (projection == null) {
-            updateHudText("PROJECTION FAILED", "$frameCount frames", "RETRY SCAN")
+            updateHudText(
+                "PROJECTION FAILED",
+                "$frameCount frames",
+                "RETRY SCAN"
+            )
             return
         }
 
@@ -158,6 +211,7 @@ class ScreenAnalyzerService : Service() {
         mediaProjection = projection
 
         val metrics = DisplayMetrics()
+
         @Suppress("DEPRECATION")
         windowManager?.defaultDisplay?.getRealMetrics(metrics)
 
@@ -165,12 +219,24 @@ class ScreenAnalyzerService : Service() {
         val height = (metrics.heightPixels / 2).coerceAtLeast(640)
         val density = metrics.densityDpi
 
-        val thread = HandlerThread("QuotexFrameCaptureThread").apply { start() }
+        val thread = HandlerThread(
+            "QuotexFrameCaptureThread"
+        ).apply {
+            start()
+        }
+
         val handler = Handler(thread.looper)
+
         captureThread = thread
         captureHandler = handler
 
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        val reader = ImageReader.newInstance(
+            width,
+            height,
+            PixelFormat.RGBA_8888,
+            2
+        )
+
         imageReader = reader
 
         virtualDisplay = projection.createVirtualDisplay(
@@ -188,30 +254,179 @@ class ScreenAnalyzerService : Service() {
         frameCount = 0
         lastProcessTimeMs = 0L
 
+        AnalyzerStateHolder.updateScanStatus {
+            it.copy(
+                isScanning = true,
+                statusMessage = "Live screen capture active"
+            )
+        }
+
         showHudOverlay()
-        updateHudText("LIVE SCANNING", "0 frames", "ANALYZING CHART...")
 
-        reader.setOnImageAvailableListener({ imgReader ->
-            val now = System.currentTimeMillis()
-            if (!isScanning || now - lastProcessTimeMs < SCAN_INTERVAL_MS) {
-                imgReader.acquireLatestImage()?.close()
-                return@setOnImageAvailableListener
-            }
+        updateHudText(
+            "LIVE SCANNING",
+            "0 frames",
+            "ANALYZING CHART..."
+        )
 
-            val image = imgReader.acquireLatestImage() ?: return@setOnImageAvailableListener
-            try {
-                lastProcessTimeMs = now
-                val bitmap = imageToBitmap(image, width, height)
-                processCapturedFrame(bitmap)
-                bitmap?.recycle()
-            } finally {
-                image.close()
-            }
-        }, handler)
+        reader.setOnImageAvailableListener(
+            { imgReader ->
+                handleAvailableImage(imgReader, width, height)
+            },
+            handler
+        )
     }
 
-    private fun imageToBitmap(image: Image, width: Int, height: Int): Bitmap? {
+    private fun handleAvailableImage(
+        imgReader: ImageReader,
+        width: Int,
+        height: Int
+    ) {
+        if (!isScanning) {
+            imgReader.acquireLatestImage()?.close()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+
+        val scanInterval = AnalyzerStateHolder.settings.value
+            .scanIntervalMs
+            .coerceIn(600L, 4000L)
+
+        if (now - lastProcessTimeMs < scanInterval) {
+            imgReader.acquireLatestImage()?.close()
+            return
+        }
+
+        if (!analysisInProgress.compareAndSet(false, true)) {
+            imgReader.acquireLatestImage()?.close()
+            return
+        }
+
+        val image = imgReader.acquireLatestImage()
+
+        if (image == null) {
+            analysisInProgress.set(false)
+            return
+        }
+
+        val bitmap = try {
+            imageToBitmap(image, width, height)
+        } catch (error: Exception) {
+            updateErrorStatus(
+                "Frame capture failed: ${error.message ?: "unknown error"}"
+            )
+            null
+        } finally {
+            image.close()
+        }
+
+        if (bitmap == null) {
+            analysisInProgress.set(false)
+            return
+        }
+
+        lastProcessTimeMs = now
+
+        analysisScope.launch {
+            try {
+                val result = pipeline.analyzeLiveBitmap(bitmap)
+
+                if (!isScanning) {
+                    return@launch
+                }
+
+                // Do not keep the captured bitmap in history.
+                // This avoids retaining large screen images in memory.
+                val safeResult = result.copy(previewBitmap = null)
+
+                val dispatch =
+                    signalNotificationManager.maybeNotifySignal(
+                        safeResult,
+                        AnalyzerStateHolder.settings.value
+                    )
+
+                AnalyzerStateHolder.recordResult(
+                    result = safeResult,
+                    notificationSent = dispatch.notificationSent,
+                    suppressedByCooldown = dispatch.suppressedByCooldown,
+                    incrementFrameCount = true
+                )
+
+                frameCount++
+
+                val signalText =
+                    "${safeResult.signal.label} • ${safeResult.confidencePercent}%"
+
+                val statusText =
+                    "${safeResult.pairName} • ${safeResult.mode.label}"
+
+                mainHandler.post {
+                    if (isScanning) {
+                        updateHudText(
+                            "LIVE SCANNING",
+                            "$frameCount frames",
+                            signalText
+                        )
+
+                        updateForegroundNotification(statusText)
+                    }
+                }
+
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                updateErrorStatus(
+                    "Analysis failed: ${error.message ?: "unknown error"}"
+                )
+            } finally {
+                if (!bitmap.isRecycled) {
+                    bitmap.recycle()
+                }
+
+                analysisInProgress.set(false)
+            }
+        }
+    }
+
+    private fun updateErrorStatus(message: String) {
+        AnalyzerStateHolder.updateScanStatus {
+            it.copy(statusMessage = message)
+        }
+
+        mainHandler.post {
+            if (isScanning) {
+                updateHudText(
+                    "LIVE SCANNING",
+                    "$frameCount frames",
+                    "WAITING / $message"
+                )
+            }
+        }
+    }
+
+    private fun updateForegroundNotification(summary: String) {
+        try {
+            val manager =
+                getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+
+            manager.notify(
+                NOTIFICATION_ID,
+                signalNotificationManager.buildForegroundNotification(summary)
+            )
+        } catch (_: Exception) {
+            // Keep the capture service running if notification refresh fails.
+        }
+    }
+
+    private fun imageToBitmap(
+        image: Image,
+        width: Int,
+        height: Int
+    ): Bitmap? {
         val plane = image.planes.firstOrNull() ?: return null
+
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
@@ -222,46 +437,40 @@ class ScreenAnalyzerService : Service() {
             height,
             Bitmap.Config.ARGB_8888
         )
+
         rawBitmap.copyPixelsFromBuffer(buffer)
 
         return if (rowPadding == 0) {
             rawBitmap
         } else {
-            val cropped = Bitmap.createBitmap(rawBitmap, 0, 0, width, height)
+            val cropped = Bitmap.createBitmap(
+                rawBitmap,
+                0,
+                0,
+                width,
+                height
+            )
+
             rawBitmap.recycle()
             cropped
         }
     }
 
-    private fun processCapturedFrame(bitmap: Bitmap?) {
-        if (bitmap == null) return
-        frameCount += 1
-        val currentFrames = frameCount
-
-        mainHandler.post {
-            if (isScanning) {
-                updateHudText(
-                    status = "LIVE SCANNING",
-                    frames = "$currentFrames frames",
-                    signal = "WATCHING M1 CHART"
-                )
-            }
-        }
-    }
-
     private fun showHudOverlay() {
         if (!Settings.canDrawOverlays(this)) return
+
         if (hudView != null) {
             hudView?.visibility = View.VISIBLE
             return
         }
 
-        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_PHONE
-        }
+        val layoutType =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -292,15 +501,22 @@ class ScreenAnalyzerService : Service() {
                     initialTouchY = event.rawY
                     true
                 }
+
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = initialX + (event.rawX - initialTouchX).toInt()
-                    params.y = initialY + (event.rawY - initialTouchY).toInt()
+                    params.x =
+                        initialX + (event.rawX - initialTouchX).toInt()
+
+                    params.y =
+                        initialY + (event.rawY - initialTouchY).toInt()
+
                     try {
                         windowManager?.updateViewLayout(container, params)
                     } catch (_: Exception) {
                     }
+
                     true
                 }
+
                 else -> false
             }
         }
@@ -314,31 +530,78 @@ class ScreenAnalyzerService : Service() {
     }
 
     private fun inflateHudSafely(): View {
-        val layoutResId = resources.getIdentifier("overlay_hud", "layout", packageName)
+        val layoutResId = resources.getIdentifier(
+            "overlay_hud",
+            "layout",
+            packageName
+        )
+
         if (layoutResId != 0) {
             try {
-                return LayoutInflater.from(this).inflate(layoutResId, null)
+                return LayoutInflater.from(this).inflate(
+                    layoutResId,
+                    null
+                )
             } catch (_: Exception) {
             }
         }
+
         return createFallbackHudView()
     }
 
     private fun bindHudViews(container: View) {
-        val statusId = resources.getIdentifier("tvHudStatus", "id", packageName)
-        val framesId = resources.getIdentifier("tvHudFrames", "id", packageName)
-        val signalId = resources.getIdentifier("tvHudSignal", "id", packageName)
-        val closeId = resources.getIdentifier("btnHudClose", "id", packageName)
+        val statusId = resources.getIdentifier(
+            "tvHudStatus",
+            "id",
+            packageName
+        )
 
-        tvStatus = if (statusId != 0) container.findViewById(statusId) else container.findViewWithTag("tvHudStatus")
-        tvFrames = if (framesId != 0) container.findViewById(framesId) else container.findViewWithTag("tvHudFrames")
-        tvSignal = if (signalId != 0) container.findViewById(signalId) else container.findViewWithTag("tvHudSignal")
+        val framesId = resources.getIdentifier(
+            "tvHudFrames",
+            "id",
+            packageName
+        )
 
-        val closeView: View? = if (closeId != 0) {
-            container.findViewById(closeId)
-        } else {
-            container.findViewWithTag("btnHudClose")
-        }
+        val signalId = resources.getIdentifier(
+            "tvHudSignal",
+            "id",
+            packageName
+        )
+
+        val closeId = resources.getIdentifier(
+            "btnHudClose",
+            "id",
+            packageName
+        )
+
+        tvStatus =
+            if (statusId != 0) {
+                container.findViewById(statusId)
+            } else {
+                container.findViewWithTag("tvHudStatus")
+            }
+
+        tvFrames =
+            if (framesId != 0) {
+                container.findViewById(framesId)
+            } else {
+                container.findViewWithTag("tvHudFrames")
+            }
+
+        tvSignal =
+            if (signalId != 0) {
+                container.findViewById(signalId)
+            } else {
+                container.findViewWithTag("tvHudSignal")
+            }
+
+        val closeView: View? =
+            if (closeId != 0) {
+                container.findViewById(closeId)
+            } else {
+                container.findViewWithTag("btnHudClose")
+            }
+
         closeView?.setOnClickListener {
             stopScanningInternal()
         }
@@ -376,17 +639,24 @@ class ScreenAnalyzerService : Service() {
             tag = "btnHudClose"
             contentDescription = "Stop scan"
             setBackgroundColor(0x00000000)
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setImageResource(
+                android.R.drawable.ic_menu_close_clear_cancel
+            )
         }
 
         root.addView(statusView)
         root.addView(framesView)
         root.addView(signalView)
         root.addView(closeBtn)
+
         return root
     }
 
-    private fun updateHudText(status: String, frames: String, signal: String) {
+    private fun updateHudText(
+        status: String,
+        frames: String,
+        signal: String
+    ) {
         tvStatus?.text = status
         tvFrames?.text = frames
         tvSignal?.text = signal
@@ -399,6 +669,7 @@ class ScreenAnalyzerService : Service() {
             } catch (_: Exception) {
             }
         }
+
         hudView = null
         tvStatus = null
         tvFrames = null
@@ -407,17 +678,20 @@ class ScreenAnalyzerService : Service() {
 
     private fun stopCaptureResources() {
         isScanning = false
+
         try {
             imageReader?.setOnImageAvailableListener(null, null)
             imageReader?.close()
         } catch (_: Exception) {
         }
+
         imageReader = null
 
         try {
             virtualDisplay?.release()
         } catch (_: Exception) {
         }
+
         virtualDisplay = null
 
         try {
@@ -425,6 +699,7 @@ class ScreenAnalyzerService : Service() {
             mediaProjection?.stop()
         } catch (_: Exception) {
         }
+
         mediaProjection = null
 
         captureThread?.quitSafely()
@@ -435,52 +710,31 @@ class ScreenAnalyzerService : Service() {
     private fun stopScanningInternal() {
         stopCaptureResources()
         removeHudOverlay()
+
+        AnalyzerStateHolder.updateScanStatus {
+            it.copy(
+                isScanning = false,
+                isHudVisible = false,
+                statusMessage = "Live screen scan stopped"
+            )
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
             @Suppress("DEPRECATION")
             stopForeground(true)
         }
+
         stopSelf()
     }
 
     override fun onDestroy() {
         stopCaptureResources()
         removeHudOverlay()
+        analysisScope.cancel()
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Quotex M1 Screen Scan",
-                NotificationManager.IMPORTANCE_LOW
-            )
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
-        }
-    }
-
-    private fun buildNotification(contentText: String): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            openIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("QuotexM1Analyzer")
-            .setContentText(contentText)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
-    }
 }
