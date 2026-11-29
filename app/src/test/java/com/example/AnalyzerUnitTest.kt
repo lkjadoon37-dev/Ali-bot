@@ -1,5 +1,7 @@
+
 package com.example
 
+import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SupportResistanceDetector
 import com.example.analysis.TechnicalIndicatorEngine
@@ -14,6 +16,7 @@ import com.example.vision.SampleChartGenerator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,113 +24,135 @@ class AnalyzerUnitTest {
 
   @Test
   fun `bullish support bounce scenario emits CALL strictly above 70 percent`() {
-    val candles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.BULLISH_SUPPORT_BOUNCE)
-    val ocr =
-      OcrFrameReading(
-        pairName = "EUR/USD (OTC)",
-        isOtc = true,
-        currentPrice = candles.last().close,
-        timeframeLabel = "M1",
-        candleCountdown = "00:41",
-        scalePoints = emptyList(),
-        ocrClarityScore = 0.95,
-        usedFallback = false,
-        rawLabelsDetected = listOf("EUR/USD (OTC)", "M1"),
-      )
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    )
 
-    val result =
-      SignalConfirmationEngine.evaluate(
-        candles = candles,
-        ocrReading = ocr,
-        mode = AnalyzerMode.SAMPLE_SCENARIO,
-        priceIsNormalizedFallback = false,
-      )
+    val ocr = OcrFrameReading(
+      pairName = "EUR/USD (OTC)",
+      isOtc = true,
+      currentPrice = candles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = "00:41",
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.95,
+      usedFallback = false,
+      rawLabelsDetected = listOf("EUR/USD (OTC)", "M1"),
+    )
+
+    val result = SignalConfirmationEngine.evaluate(
+      candles = candles,
+      ocrReading = ocr,
+      mode = AnalyzerMode.SAMPLE_SCENARIO,
+      priceIsNormalizedFallback = false,
+    )
 
     assertEquals(SignalAction.CALL, result.signal)
     assertEquals(TrendDirection.BULLISH, result.trend)
-    assertTrue("Expected >70% confidence but got ${result.confidencePercent}", result.confidencePercent > 70)
+    assertTrue(
+      "Expected >70% confidence but got ${result.confidencePercent}",
+      result.confidencePercent > 70
+    )
     assertTrue(result.wickRejection.hasBullishLowerWick)
-    assertNotNull(result.srSummary.strongSupport ?: result.srSummary.immediateSupport)
+    assertNotNull(
+      result.srSummary.strongSupport
+        ?: result.srSummary.immediateSupport
+    )
   }
 
   @Test
   fun `bearish resistance rejection scenario emits PUT strictly above 70 percent`() {
-    val candles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.BEARISH_RESISTANCE_REJECT)
-    val ocr =
-      OcrFrameReading(
-        pairName = "GBP/JPY (OTC)",
-        isOtc = true,
-        currentPrice = candles.last().close,
-        timeframeLabel = "M1",
-        candleCountdown = "00:36",
-        scalePoints = emptyList(),
-        ocrClarityScore = 0.95,
-        usedFallback = false,
-        rawLabelsDetected = listOf("GBP/JPY (OTC)", "M1"),
-      )
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BEARISH_RESISTANCE_REJECT
+    )
 
-    val result =
-      SignalConfirmationEngine.evaluate(
-        candles = candles,
-        ocrReading = ocr,
-        mode = AnalyzerMode.SAMPLE_SCENARIO,
-        priceIsNormalizedFallback = false,
-      )
+    val ocr = OcrFrameReading(
+      pairName = "GBP/JPY (OTC)",
+      isOtc = true,
+      currentPrice = candles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = "00:36",
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.95,
+      usedFallback = false,
+      rawLabelsDetected = listOf("GBP/JPY (OTC)", "M1"),
+    )
+
+    val result = SignalConfirmationEngine.evaluate(
+      candles = candles,
+      ocrReading = ocr,
+      mode = AnalyzerMode.SAMPLE_SCENARIO,
+      priceIsNormalizedFallback = false,
+    )
 
     assertEquals(SignalAction.PUT, result.signal)
     assertEquals(TrendDirection.BEARISH, result.trend)
-    assertTrue("Expected >70% confidence but got ${result.confidencePercent}", result.confidencePercent > 70)
+    assertTrue(
+      "Expected >70% confidence but got ${result.confidencePercent}",
+      result.confidencePercent > 70
+    )
     assertTrue(result.wickRejection.hasBearishUpperWick)
-    assertNotNull(result.srSummary.strongResistance ?: result.srSummary.immediateResistance)
+    assertNotNull(
+      result.srSummary.strongResistance
+        ?: result.srSummary.immediateResistance
+    )
   }
 
   @Test
   fun `choppy sideways consolidation and low ocr clarity both enforce WAIT rule`() {
-    val choppyCandles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.CHOPPY_SIDEWAYS_WAIT)
-    val clearOcr =
-      OcrFrameReading(
-        pairName = "USD/BRL (OTC)",
-        isOtc = true,
-        currentPrice = choppyCandles.last().close,
-        timeframeLabel = "M1",
-        candleCountdown = "00:29",
-        scalePoints = emptyList(),
-        ocrClarityScore = 0.9,
-        usedFallback = false,
-        rawLabelsDetected = emptyList(),
-      )
+    val choppyCandles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.CHOPPY_SIDEWAYS_WAIT
+    )
 
-    val choppyResult =
-      SignalConfirmationEngine.evaluate(
-        candles = choppyCandles,
-        ocrReading = clearOcr,
-        mode = AnalyzerMode.SAMPLE_SCENARIO,
-        priceIsNormalizedFallback = false,
-      )
+    val clearOcr = OcrFrameReading(
+      pairName = "USD/BRL (OTC)",
+      isOtc = true,
+      currentPrice = choppyCandles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = "00:29",
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.9,
+      usedFallback = false,
+      rawLabelsDetected = emptyList(),
+    )
+
+    val choppyResult = SignalConfirmationEngine.evaluate(
+      candles = choppyCandles,
+      ocrReading = clearOcr,
+      mode = AnalyzerMode.SAMPLE_SCENARIO,
+      priceIsNormalizedFallback = false,
+    )
+
     assertEquals(SignalAction.WAIT, choppyResult.signal)
     assertTrue(choppyResult.confidencePercent <= 70)
 
-    val bullCandles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.BULLISH_SUPPORT_BOUNCE)
-    val blurryOcr =
-      clearOcr.copy(
-        pairName = "PAIR N/A (Fallback)",
-        ocrClarityScore = 0.25,
-        usedFallback = true,
-      )
-    val fallbackResult =
-      SignalConfirmationEngine.evaluate(
-        candles = bullCandles,
-        ocrReading = blurryOcr,
-        mode = AnalyzerMode.OCR_FALLBACK,
-        priceIsNormalizedFallback = true,
-      )
+    val bullCandles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    )
+
+    val blurryOcr = clearOcr.copy(
+      pairName = "PAIR N/A (Fallback)",
+      ocrClarityScore = 0.25,
+      usedFallback = true,
+    )
+
+    val fallbackResult = SignalConfirmationEngine.evaluate(
+      candles = bullCandles,
+      ocrReading = blurryOcr,
+      mode = AnalyzerMode.OCR_FALLBACK,
+      priceIsNormalizedFallback = true,
+    )
+
     assertEquals(SignalAction.WAIT, fallbackResult.signal)
     assertTrue(fallbackResult.confidencePercent <= 70)
   }
 
   @Test
-  fun `technical indicator engine computes valid EMA9, EMA21, Bollinger Bands, and S_R zones`() {
-    val candles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.BULLISH_SUPPORT_BOUNCE)
+  fun `technical indicator engine computes valid EMA9 EMA21 Bollinger Bands and SR zones`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    )
+
     val snapshot = TechnicalIndicatorEngine.analyze(candles)
 
     assertEquals(candles.size, snapshot.ema9Series.size)
@@ -137,64 +162,240 @@ class AnalyzerUnitTest {
     assertTrue(snapshot.bollinger.middle > snapshot.bollinger.lower)
     assertTrue(snapshot.volumeRatio > 1.15)
 
-    val sr = SupportResistanceDetector.detectZones(candles, candles.last().close, snapshot.atr)
+    val sr = SupportResistanceDetector.detectZones(
+      candles,
+      candles.last().close,
+      snapshot.atr
+    )
+
     assertTrue(sr.allZones.isNotEmpty())
   }
 
+  private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
+    return listOf(
+      OcrTextElement("EUR/USD (OTC)", null),
+      OcrTextElement("M1", null),
+
+      // Active candle countdown beside current price badge
+      OcrTextElement(
+        "00:41",
+        Rect(820, 300, 870, 330)
+      ),
+
+      // Active current price badge
+      OcrTextElement(
+        "1.08500",
+        Rect(900, 300, 980, 330)
+      ),
+    )
+  }
+
   @Test
-  fun `ocr parser handles empty and valid elements safely without crashing`() {
+  fun `parser reads timer beside active current price badge`() {
     val parser = FrameOcrParser()
-    val emptyFallback = parser.parseElements(emptyList(), imageWidth = 1080, imageHeight = 720)
+
+    val result = parser.parseElements(
+      elements = parserElementsWithActiveTimer(),
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertEquals("EUR/USD", result.pairName.removeSuffix(" (OTC)"))
+    assertTrue(result.isOtc)
+    assertEquals("M1", result.timeframeLabel)
+    assertEquals("00:41", result.candleCountdown)
+    assertEquals(1.08500, result.currentPrice!!, 0.000001)
+    assertFalse(result.usedFallback)
+  }
+
+  @Test
+  fun `parser ignores live clock chart axis expiry and end of trade time`() {
+    val parser = FrameOcrParser()
+
+    val elements = listOf(
+      OcrTextElement("EUR/USD (OTC)", null),
+      OcrTextElement("M1", null),
+
+      // Top-left live clock - must be ignored
+      OcrTextElement(
+        "20:08:27 UTC+4",
+        Rect(10, 20, 180, 48)
+      ),
+
+      // Bottom chart axis labels - must be ignored
+      OcrTextElement("19:52", Rect(100, 675, 150, 700)),
+      OcrTextElement("20:00", Rect(300, 675, 350, 700)),
+      OcrTextElement("20:08", Rect(500, 675, 550, 700)),
+      OcrTextElement("20:16", Rect(700, 675, 750, 700)),
+
+      // Trade expiry - must be ignored
+      OcrTextElement(
+        "20:10",
+        Rect(20, 590, 100, 620)
+      ),
+
+      // End-of-trade marker - must be ignored
+      OcrTextElement(
+        "01:32",
+        Rect(500, 100, 560, 130)
+      ),
+
+      // Current price badge, but no active timer beside it
+      OcrTextElement(
+        "1.08500",
+        Rect(900, 300, 980, 330)
+      ),
+    )
+
+    val result = parser.parseElements(
+      elements = elements,
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertNull(
+      "Unrelated screen times must not become candle countdown",
+      result.candleCountdown
+    )
+  }
+
+  @Test
+  fun `parser returns WAIT-ready null countdown when active timer is missing`() {
+    val parser = FrameOcrParser()
+
+    val result = parser.parseElements(
+      elements = listOf(
+        OcrTextElement("EUR/USD (OTC)", null),
+        OcrTextElement("M1", null),
+        OcrTextElement(
+          "20:08:27",
+          Rect(10, 20, 150, 48)
+        ),
+        OcrTextElement(
+          "1.08500",
+          Rect(900, 300, 980, 330)
+        ),
+      ),
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertNull(result.candleCountdown)
+  }
+
+  @Test
+  fun `signal window allows 59 and 32 seconds but rejects 31 seconds`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    )
+
+    fun evaluateAt(countdown: String): SignalAction {
+      val ocr = OcrFrameReading(
+        pairName = "WINDOW-TEST-PAIR",
+        isOtc = false,
+        currentPrice = candles.last().close,
+        timeframeLabel = "M1",
+        candleCountdown = countdown,
+        scalePoints = emptyList(),
+        ocrClarityScore = 0.95,
+        usedFallback = false,
+        rawLabelsDetected = listOf("WINDOW-TEST-PAIR", "M1"),
+      )
+
+      return SignalConfirmationEngine.evaluate(
+        candles = candles,
+        ocrReading = ocr,
+        mode = AnalyzerMode.SAMPLE_SCENARIO,
+        priceIsNormalizedFallback = false,
+      ).signal
+    }
+
+    assertEquals(SignalAction.CALL, evaluateAt("00:59"))
+    assertEquals(SignalAction.CALL, evaluateAt("00:32"))
+    assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+  }
+
+  @Test
+  fun `invalid clock and expiry formats are rejected as countdown`() {
+    val parser = FrameOcrParser()
+
+    val result = parser.parseElements(
+      elements = listOf(
+        OcrTextElement("EUR/USD (OTC)", null),
+        OcrTextElement("M1", null),
+        OcrTextElement(
+          "20:08:27",
+          Rect(10, 20, 180, 48)
+        ),
+        OcrTextElement(
+          "20:10",
+          Rect(20, 590, 100, 620)
+        ),
+        OcrTextElement(
+          "1.08500",
+          Rect(900, 300, 980, 330)
+        ),
+      ),
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertNull(result.candleCountdown)
+  }
+
+  @Test
+  fun `ocr parser handles empty elements safely without crashing`() {
+    val parser = FrameOcrParser()
+
+    val emptyFallback = parser.parseElements(
+      emptyList(),
+      imageWidth = 1080,
+      imageHeight = 720
+    )
+
     assertTrue(emptyFallback.usedFallback)
     assertEquals(0.0, emptyFallback.ocrClarityScore, 0.001)
-
-    val valid =
-      parser.parseElements(
-        elements =
-          listOf(
-            OcrTextElement("EUR/USD (OTC)", null),
-            OcrTextElement("M1 00:41", null),
-            OcrTextElement(
-    "1.08500",
-    android.graphics.Rect(900, 300, 980, 330)
-),
-          ),
-        imageWidth = 1080,
-        imageHeight = 720,
-      )
-    assertEquals("EUR/USD (OTC)", valid.pairName)
-    assertTrue(valid.isOtc)
-    assertEquals("M1", valid.timeframeLabel)
-    assertEquals("00:41", valid.candleCountdown)
-    assertFalse(valid.currentPrice == null)
+    assertNull(emptyFallback.candleCountdown)
   }
 
   @Test
   fun `app destinations initialize all routes cleanly`() {
     val entries = com.example.ui.AppDestination.entries
+
     assertEquals(4, entries.size)
+
     entries.forEach { dest ->
       assertTrue(dest.route.isNotBlank())
     }
   }
 
   @Test
-  fun `signal engine calculates EMA 9_21, Bollinger Bands, and Support_Resistance levels`() {
+  fun `signal engine calculates EMA 9_21 Bollinger Bands and Support_Resistance levels`() {
     val engine = com.example.analysis.SignalEngine()
-    val candles = SampleChartGenerator.buildCandlesForScenario(SampleScenarioType.BULLISH_SUPPORT_BOUNCE)
+
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    )
+
     val closes = candles.map { it.close }
 
     val emaPair = engine.calculateEma9And21(closes)
+
     assertEquals(candles.size, emaPair.ema9.size)
     assertEquals(candles.size, emaPair.ema21.size)
     assertTrue(emaPair.ema9.last() > emaPair.ema21.last())
 
     val bb = engine.calculateBollingerBands(closes)
+
     assertEquals(candles.size, bb.upper.size)
     assertTrue(bb.latest.upper > bb.latest.middle)
     assertTrue(bb.latest.middle > bb.latest.lower)
 
-    val sr = engine.calculateSupportResistance(candles, closes.last())
+    val sr = engine.calculateSupportResistance(
+      candles,
+      closes.last()
+    )
+
     assertTrue(sr.allZones.isNotEmpty())
     assertNotNull(sr.strongSupport ?: sr.immediateSupport)
   }
