@@ -195,7 +195,16 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
             val result = withContext(Dispatchers.Default) {
                 pipeline.analyzeCapturedBitmap(bitmap)
             }
-            publishResult(result)
+
+            // Keep a separate preview copy because the source bitmap
+            // is recycled in finally below.
+            val previewCopy = runCatching {
+                bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            }.getOrNull()
+
+            publishResult(
+                result.copy(previewBitmap = previewCopy)
+            )
         } catch (error: Exception) {
             AnalyzerStateHolder.updateScanStatus {
                 it.copy(
