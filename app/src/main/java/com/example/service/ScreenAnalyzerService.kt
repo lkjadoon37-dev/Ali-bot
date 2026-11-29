@@ -82,6 +82,8 @@ class ScreenAnalyzerService : Service() {
     private var tvStatus: TextView? = null
     private var tvFrames: TextView? = null
     private var tvSignal: TextView? = null
+    private var tvTrend: TextView? = null
+    private var tvCandle: TextView? = null
 
     private var foregroundMonitorStarted = false
 
@@ -565,6 +567,40 @@ class ScreenAnalyzerService : Service() {
                 val signalText =
                     "${safeResult.signal.label} • ${safeResult.confidencePercent}%"
 
+                val trendText = "TREND: ${safeResult.trend.name}"
+                val lastCandle = safeResult.candles.lastOrNull()
+
+                val candleText = if (lastCandle != null) {
+                    val direction =
+                        if (lastCandle.isBullish) "BULLISH" else "BEARISH"
+
+                    val open = String.format(
+                        java.util.Locale.US,
+                        "%.6f",
+                        lastCandle.open
+                    )
+
+                    val close = String.format(
+                        java.util.Locale.US,
+                        "%.6f",
+                        lastCandle.close
+                    )
+
+                    val comparison = when (safeResult.signal) {
+                        com.example.model.SignalAction.CALL ->
+                            if (lastCandle.isBullish) "MATCH" else "MISMATCH"
+
+                        com.example.model.SignalAction.PUT ->
+                            if (!lastCandle.isBullish) "MATCH" else "MISMATCH"
+
+                        else -> "WAIT"
+                    }
+
+                    "LAST CANDLE: $direction | O: $open | C: $close | $comparison"
+                } else {
+                    "LAST CANDLE: NO DATA"
+                }
+
                 val statusText =
                     "$pairText • ${safeResult.mode.label}"
 
@@ -576,7 +612,9 @@ class ScreenAnalyzerService : Service() {
                         updateHudText(
                             pairText,
                             framesText,
-                            signalText
+                            signalText,
+                            trendText,
+                            candleText
                         )
 
                         updateForegroundNotification(statusText)
@@ -804,6 +842,9 @@ class ScreenAnalyzerService : Service() {
                 container.findViewWithTag("tvHudSignal")
             }
 
+        tvTrend = container.findViewWithTag("tvHudTrend")
+        tvCandle = container.findViewWithTag("tvHudCandle")
+
         val closeView: View? =
             if (closeId != 0) {
                 container.findViewById(closeId)
@@ -856,6 +897,22 @@ class ScreenAnalyzerService : Service() {
             text = "ANALYZING..."
         }
 
+        val trendView = TextView(this).apply {
+            tag = "tvHudTrend"
+            setTextColor(0xFF80CBC4.toInt())
+            textSize = 15f
+            text = "TREND: --"
+            setPadding(0, 0, 0, 8)
+        }
+
+        val candleView = TextView(this).apply {
+            tag = "tvHudCandle"
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 13f
+            text = "LAST CANDLE: --"
+            setPadding(0, 0, 0, 8)
+        }
+
         val closeBtn = ImageButton(this).apply {
             tag = "btnHudClose"
             contentDescription = "Hide HUD"
@@ -868,6 +925,8 @@ class ScreenAnalyzerService : Service() {
         root.addView(statusView)
         root.addView(framesView)
         root.addView(signalView)
+        root.addView(trendView)
+        root.addView(candleView)
         root.addView(closeBtn)
 
         return root
@@ -876,11 +935,15 @@ class ScreenAnalyzerService : Service() {
     private fun updateHudText(
         status: String,
         frames: String,
-        signal: String
+        signal: String,
+        trend: String = "TREND: --",
+        candle: String = "LAST CANDLE: --"
     ) {
         tvStatus?.text = status
         tvFrames?.text = frames
         tvSignal?.text = signal
+        tvTrend?.text = trend
+        tvCandle?.text = candle
     }
 
     private fun removeHudOverlay() {
@@ -895,6 +958,8 @@ class ScreenAnalyzerService : Service() {
         tvStatus = null
         tvFrames = null
         tvSignal = null
+        tvTrend = null
+        tvCandle = null
     }
 
     private fun stopCaptureResources() {
