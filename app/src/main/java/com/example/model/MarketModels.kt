@@ -137,6 +137,14 @@ data class IndicatorSnapshot(
   val macdLine: Double = 0.0,
   val macdSignal: Double = 0.0,
   val macdHistogram: Double = 0.0,
+
+  // Stochastic Oscillator (14, 3, 3)
+  val stochasticKSeries: List<Double> = emptyList(),
+  val stochasticDSeries: List<Double> = emptyList(),
+  val currentStochasticK: Double = 50.0,
+  val previousStochasticK: Double = 50.0,
+  val currentStochasticD: Double = 50.0,
+  val previousStochasticD: Double = 50.0,
 )
 
 data class PriceScalePoint(
