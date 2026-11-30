@@ -24,9 +24,7 @@ class FrameAnalysisPipeline(
     private var lastKnownPair: String? = null
     private var lastKnownPrice: Double? = null
 
-    suspend fun analyzeLiveBitmap(
-        bitmap: Bitmap
-    ): SignalAnalysisResult {
+    suspend fun analyzeLiveBitmap(bitmap: Bitmap): SignalAnalysisResult {
         return analyzeBitmapInternal(
             bitmap = bitmap,
             mode = AnalyzerMode.LIVE_SCREEN_SCAN,
@@ -34,9 +32,7 @@ class FrameAnalysisPipeline(
         )
     }
 
-    suspend fun analyzeCapturedBitmap(
-        bitmap: Bitmap
-    ): SignalAnalysisResult {
+    suspend fun analyzeCapturedBitmap(bitmap: Bitmap): SignalAnalysisResult {
         return analyzeBitmapInternal(
             bitmap = bitmap,
             mode = AnalyzerMode.CAPTURED_FRAME,
@@ -47,7 +43,6 @@ class FrameAnalysisPipeline(
     suspend fun analyzeSampleScenario(
         scenario: SampleScenarioType
     ): SignalAnalysisResult {
-
         val pkg = SampleChartGenerator.generateScenario(scenario)
 
         return analyzeBitmapInternal(
@@ -88,7 +83,7 @@ class FrameAnalysisPipeline(
                 },
                 isOtc = false,
                 currentPrice = null,
-                timeframeLabel = "M1",
+                timeframeLabel = "UNKNOWN",
                 candleCountdown = null,
                 scalePoints = emptyList(),
                 ocrClarityScore = 0.0,
@@ -102,7 +97,6 @@ class FrameAnalysisPipeline(
         }
 
         if (isLiveMode) {
-
             val detectedPair = ocrReading.pairName.trim()
 
             val isUsablePair =
@@ -111,7 +105,6 @@ class FrameAnalysisPipeline(
                     !detectedPair.contains("FALLBACK", true)
 
             if (isUsablePair) {
-
                 val previousPair = lastKnownPair
 
                 if (
@@ -130,11 +123,7 @@ class FrameAnalysisPipeline(
         }
 
         val anchorPrice =
-            freshOcrPrice ?: if (isLiveMode) {
-                lastKnownPrice
-            } else {
-                null
-            }
+            freshOcrPrice ?: if (isLiveMode) lastKnownPrice else null
 
         val visionResult = try {
             visionExtractor.extractCandles(
@@ -149,20 +138,15 @@ class FrameAnalysisPipeline(
             )
         }
 
-        val extractedCandles = sanitizeCandles(
-            visionResult.candles
-        )
-
+        val extractedCandles = sanitizeCandles(visionResult.candles)
         val sampleMode = mode == AnalyzerMode.SAMPLE_SCENARIO
 
         val candlesToAnalyze: List<Candle>
         var insufficientData = false
 
         when {
-
             fallbackCandles != null &&
                 (sampleMode || mode == AnalyzerMode.OCR_FALLBACK) -> {
-
                 candlesToAnalyze = sanitizeCandles(fallbackCandles)
 
                 if (candlesToAnalyze.isEmpty()) {
@@ -171,9 +155,6 @@ class FrameAnalysisPipeline(
             }
 
             isLiveMode -> {
-
-                // آخری بنتی ہوئی کینڈل کو خارج رکھیں۔
-                // 26 کینڈلز ملنے پر 25 مکمل کینڈلز استعمال ہوں گی۔
                 if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
                     candlesToAnalyze = extractedCandles.dropLast(1)
                 } else {
@@ -183,7 +164,6 @@ class FrameAnalysisPipeline(
             }
 
             else -> {
-
                 candlesToAnalyze = extractedCandles
 
                 if (candlesToAnalyze.isEmpty()) {
@@ -192,8 +172,7 @@ class FrameAnalysisPipeline(
             }
         }
 
-        val freshPriceMissing =
-            isLiveMode && freshOcrPrice == null
+        val freshPriceMissing = isLiveMode && freshOcrPrice == null
 
         val mustUseFallback =
             insufficientData ||
@@ -201,7 +180,6 @@ class FrameAnalysisPipeline(
                 candlesToAnalyze.isEmpty()
 
         val effectiveOcr = if (mustUseFallback) {
-
             ocrReading.copy(
                 currentPrice = if (isLiveMode) {
                     freshOcrPrice
@@ -214,20 +192,13 @@ class FrameAnalysisPipeline(
                 ),
                 usedFallback = true
             )
-
         } else {
-
-            ocrReading.copy(
-                currentPrice = freshOcrPrice
-            )
+            ocrReading.copy(currentPrice = freshOcrPrice)
         }
 
         val effectiveMode = if (
             !sampleMode &&
-            (
-                mustUseFallback ||
-                    effectiveOcr.usedFallback
-            )
+            (mustUseFallback || effectiveOcr.usedFallback)
         ) {
             AnalyzerMode.OCR_FALLBACK
         } else {
@@ -236,9 +207,7 @@ class FrameAnalysisPipeline(
 
         val evaluationCandles =
             if (candlesToAnalyze.isEmpty()) {
-                buildNeutralFallbackSeries(
-                    anchorPrice ?: 1.0
-                )
+                buildNeutralFallbackSeries(anchorPrice ?: 1.0)
             } else {
                 candlesToAnalyze
             }
@@ -260,8 +229,6 @@ class FrameAnalysisPipeline(
             result.currentPrice
         }
 
-        // لائیو اور کیپچرڈ چارٹ میں صرف M1 کی اجازت ہے۔
-        // M5، S5 یا دوسرے ٹائم فریم پر CALL/PUT نہیں دینا۔
         val isWrongLiveTimeframe =
             isLiveMode &&
                 !effectiveOcr.timeframeLabel
@@ -289,12 +256,8 @@ class FrameAnalysisPipeline(
         )
     }
 
-    private fun sanitizeCandles(
-        candles: List<Candle>
-    ): List<Candle> {
-
+    private fun sanitizeCandles(candles: List<Candle>): List<Candle> {
         return candles.mapNotNull { candle ->
-
             val values = listOf(
                 candle.open,
                 candle.high,
@@ -302,22 +265,12 @@ class FrameAnalysisPipeline(
                 candle.close
             )
 
-            if (values.any {
-                    !it.isFinite() || it <= 0.0
-                }
-            ) {
+            if (values.any { !it.isFinite() || it <= 0.0 }) {
                 return@mapNotNull null
             }
 
-            val actualHigh = maxOf(
-                candle.open,
-                candle.close
-            )
-
-            val actualLow = minOf(
-                candle.open,
-                candle.close
-            )
+            val actualHigh = maxOf(candle.open, candle.close)
+            val actualLow = minOf(candle.open, candle.close)
 
             if (
                 candle.high < actualHigh ||
@@ -333,10 +286,7 @@ class FrameAnalysisPipeline(
         }
     }
 
-    private fun buildNeutralFallbackSeries(
-        anchor: Double
-    ): List<Candle> {
-
+    private fun buildNeutralFallbackSeries(anchor: Double): List<Candle> {
         val safeAnchor = anchor.takeIf {
             it.isFinite() && it > 0.0
         } ?: 1.0
