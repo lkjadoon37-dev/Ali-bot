@@ -1,6 +1,5 @@
 {
   "name": "QuotexM1Analyzer",
-  "description": "Real-time screen-scanning M1 chart analyzer for Quotex using MediaProjection, on-device ML Kit OCR, candlestick vision parsing, EMA 9/21, Bollinger Bands, Support/Resistance detection, >70% confidence gating, floating HUD overlay, and anti-spam trade alerts.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "M1 Quotex chart analyzer using Android MediaProjection, on-device ML Kit OCR, candle vision, independent indicator/SMC/reversal engines, EMA 9/21, RSI, MACD, Stochastic, Support/Resistance, >70% signal gating, floating HUD, and anti-spam alerts. No automatic trading.",
+  "requestFramePermissions": []
 }
