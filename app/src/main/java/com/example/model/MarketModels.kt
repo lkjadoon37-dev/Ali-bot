@@ -4,261 +4,267 @@ package com.example.model
 import android.graphics.Bitmap
 
 enum class TrendDirection(val label: String) {
-  BULLISH("Bullish"),
-  BEARISH("Bearish"),
-  SIDEWAYS("Sideways"),
+    BULLISH("Bullish"),
+    BEARISH("Bearish"),
+    SIDEWAYS("Sideways"),
 }
 
 enum class SignalAction(val label: String) {
-  CALL("CALL"),
-  PUT("PUT"),
-  WAIT("WAIT"),
+    CALL("CALL"),
+    PUT("PUT"),
+    WAIT("WAIT"),
 }
 
 enum class ZoneType {
-  SUPPORT,
-  RESISTANCE,
+    SUPPORT,
+    RESISTANCE,
 }
 
 enum class ZoneStrength(val label: String) {
-  IMMEDIATE("Immediate"),
-  STRONG("Strong"),
+    IMMEDIATE("Immediate"),
+    STRONG("Strong"),
 }
 
 enum class AnalyzerMode(val label: String) {
-  LIVE_SCREEN_SCAN("Live Screen Scan"),
-  CAPTURED_FRAME("Captured Frame"),
-  SAMPLE_SCENARIO("Sample Scenario"),
-  OCR_FALLBACK("OCR Fallback Mode"),
+    LIVE_SCREEN_SCAN("Live Screen Scan"),
+    CAPTURED_FRAME("Captured Frame"),
+    SAMPLE_SCENARIO("Sample Scenario"),
+    OCR_FALLBACK("OCR Fallback Mode"),
 }
 
 enum class ThemePreference(val label: String) {
-  DARK("Obsidian Dark"),
-  LIGHT("Crisp Light"),
-  SYSTEM("System Default"),
+    DARK("Obsidian Dark"),
+    LIGHT("Crisp Light"),
+    SYSTEM("System Default"),
 }
 
 enum class SampleScenarioType(
-  val title: String,
-  val subtitle: String,
-  val pair: String,
+    val title: String,
+    val subtitle: String,
+    val pair: String,
 ) {
-  BULLISH_SUPPORT_BOUNCE(
-    title = "Bullish Support Bounce",
-    subtitle = "CALL setup: EMA 9/21/50 alignment + RSI + MACD + support rejection",
-    pair = "EUR/USD (OTC)",
-  ),
-  BEARISH_RESISTANCE_REJECT(
-    title = "Bearish Resistance Rejection",
-    subtitle = "PUT setup: EMA 9/21/50 alignment + RSI + MACD + resistance rejection",
-    pair = "GBP/JPY (OTC)",
-  ),
-  CHOPPY_SIDEWAYS_WAIT(
-    title = "Choppy Consolidation",
-    subtitle = "WAIT setup: flat EMAs, weak momentum and alternating candles",
-    pair = "USD/BRL (OTC)",
-  ),
-  OCR_MISSING_LABELS_FALLBACK(
-    title = "Partial OCR Fallback",
-    subtitle = "Graceful fallback when price scale / pair text is obscured or unreadable",
-    pair = "UNKNOWN PAIR",
-  ),
+    BULLISH_SUPPORT_BOUNCE(
+        title = "Bullish Support Bounce",
+        subtitle = "CALL setup: EMA 9/21/50 alignment + RSI + MACD + support rejection",
+        pair = "EUR/USD (OTC)",
+    ),
+    BEARISH_RESISTANCE_REJECT(
+        title = "Bearish Resistance Rejection",
+        subtitle = "PUT setup: EMA 9/21/50 alignment + RSI + MACD + resistance rejection",
+        pair = "GBP/JPY (OTC)",
+    ),
+    CHOPPY_SIDEWAYS_WAIT(
+        title = "Choppy Consolidation",
+        subtitle = "WAIT setup: flat EMAs, weak momentum and alternating candles",
+        pair = "USD/BRL (OTC)",
+    ),
+    OCR_MISSING_LABELS_FALLBACK(
+        title = "Partial OCR Fallback",
+        subtitle = "Graceful fallback when price scale / pair text is obscured or unreadable",
+        pair = "UNKNOWN PAIR",
+    ),
 }
 
 data class Candle(
-  val index: Int,
-  val open: Double,
-  val high: Double,
-  val low: Double,
-  val close: Double,
-  val volume: Double = 1.0,
+    val index: Int,
+    val open: Double,
+    val high: Double,
+    val low: Double,
+    val close: Double,
+    val volume: Double = 1.0,
 ) {
-  val isBullish: Boolean get() = close >= open
-  val bodySize: Double get() = kotlin.math.abs(close - open)
-  val totalRange: Double get() = (high - low).coerceAtLeast(1e-9)
-  val upperWick: Double get() = (high - maxOf(open, close)).coerceAtLeast(0.0)
-  val lowerWick: Double get() = (minOf(open, close) - low).coerceAtLeast(0.0)
-  val upperWickRatio: Double get() = upperWick / totalRange
-  val lowerWickRatio: Double get() = lowerWick / totalRange
-  val bodyRatio: Double get() = bodySize / totalRange
+    val isBullish: Boolean get() = close >= open
+    val bodySize: Double get() = kotlin.math.abs(close - open)
+    val totalRange: Double get() = (high - low).coerceAtLeast(1e-9)
+    val upperWick: Double get() = (high - maxOf(open, close)).coerceAtLeast(0.0)
+    val lowerWick: Double get() = (minOf(open, close) - low).coerceAtLeast(0.0)
+    val upperWickRatio: Double get() = upperWick / totalRange
+    val lowerWickRatio: Double get() = lowerWick / totalRange
+    val bodyRatio: Double get() = bodySize / totalRange
 }
 
 data class PriceZone(
-  val price: Double,
-  val type: ZoneType,
-  val strength: ZoneStrength,
-  val touchCount: Int,
-  val rejectionScore: Double,
+    val price: Double,
+    val type: ZoneType,
+    val strength: ZoneStrength,
+    val touchCount: Int,
+    val rejectionScore: Double,
 )
 
 data class WickRejection(
-  val hasBullishLowerWick: Boolean,
-  val hasBearishUpperWick: Boolean,
-  val lowerWickRatio: Double,
-  val upperWickRatio: Double,
-  val nearSupportZone: PriceZone?,
-  val nearResistanceZone: PriceZone?,
-  val statusSummary: String,
+    val hasBullishLowerWick: Boolean,
+    val hasBearishUpperWick: Boolean,
+    val lowerWickRatio: Double,
+    val upperWickRatio: Double,
+    val nearSupportZone: PriceZone?,
+    val nearResistanceZone: PriceZone?,
+    val statusSummary: String,
 )
 
 data class BuyerSellerPower(
-  val buyerPercent: Int = 50,
-  val sellerPercent: Int = 50,
-  val lateWindowActive: Boolean = false,
-  val summary: String = "Balanced buyer/seller power",
+    val buyerPercent: Int = 50,
+    val sellerPercent: Int = 50,
+    val lateWindowActive: Boolean = false,
+    val summary: String = "Balanced buyer/seller power",
 )
 
 enum class CandlestickPattern(
-  val displayName: String,
-  val bias: TrendDirection,
+    val displayName: String,
+    val bias: TrendDirection,
 ) {
-  HAMMER("Hammer / Bullish Pin", TrendDirection.BULLISH),
-  BULLISH_ENGULFING("Bullish Engulfing", TrendDirection.BULLISH),
-  BULLISH_MOMENTUM("Bullish Momentum", TrendDirection.BULLISH),
-  SHOOTING_STAR("Shooting Star / Bearish Pin", TrendDirection.BEARISH),
-  BEARISH_ENGULFING("Bearish Engulfing", TrendDirection.BEARISH),
-  BEARISH_MOMENTUM("Bearish Momentum", TrendDirection.BEARISH),
-  DOJI_INDECISION("Doji / Indecision", TrendDirection.SIDEWAYS),
-  NEUTRAL("Neutral Candle", TrendDirection.SIDEWAYS),
+    HAMMER("Hammer / Bullish Pin", TrendDirection.BULLISH),
+    BULLISH_ENGULFING("Bullish Engulfing", TrendDirection.BULLISH),
+    BULLISH_MOMENTUM("Bullish Momentum", TrendDirection.BULLISH),
+    SHOOTING_STAR("Shooting Star / Bearish Pin", TrendDirection.BEARISH),
+    BEARISH_ENGULFING("Bearish Engulfing", TrendDirection.BEARISH),
+    BEARISH_MOMENTUM("Bearish Momentum", TrendDirection.BEARISH),
+    DOJI_INDECISION("Doji / Indecision", TrendDirection.SIDEWAYS),
+    NEUTRAL("Neutral Candle", TrendDirection.SIDEWAYS),
 }
 
 data class IndicatorSnapshot(
-  val ema9Series: List<Double>,
-  val ema21Series: List<Double>,
-  val currentEma9: Double,
-  val previousEma9: Double,
-  val currentEma21: Double,
-  val previousEma21: Double,
-  val atr: Double,
-  val ema50Series: List<Double> = emptyList(),
-  val currentEma50: Double = 0.0,
-  val previousEma50: Double = 0.0,
-  val rsi14: Double = 50.0,
-  val macdLine: Double = 0.0,
-  val macdSignal: Double = 0.0,
-  val macdHistogram: Double = 0.0,
+    val ema9Series: List<Double>,
+    val ema21Series: List<Double>,
+    val currentEma9: Double,
+    val previousEma9: Double,
+    val currentEma21: Double,
+    val previousEma21: Double,
+    val atr: Double,
+    val ema50Series: List<Double> = emptyList(),
+    val currentEma50: Double = 0.0,
+    val previousEma50: Double = 0.0,
+    val rsi14: Double = 50.0,
+    val macdLine: Double = 0.0,
+    val macdSignal: Double = 0.0,
+    val macdHistogram: Double = 0.0,
 
-  // Stochastic Oscillator (14, 3, 3)
-  val stochasticKSeries: List<Double> = emptyList(),
-  val stochasticDSeries: List<Double> = emptyList(),
-  val currentStochasticK: Double = 50.0,
-  val previousStochasticK: Double = 50.0,
-  val currentStochasticD: Double = 50.0,
-  val previousStochasticD: Double = 50.0,
+    // Stochastic Oscillator (14, 3, 3)
+    val stochasticKSeries: List<Double> = emptyList(),
+    val stochasticDSeries: List<Double> = emptyList(),
+    val currentStochasticK: Double = 50.0,
+    val previousStochasticK: Double = 50.0,
+    val currentStochasticD: Double = 50.0,
+    val previousStochasticD: Double = 50.0,
 )
 
 data class PriceScalePoint(
-  val yPixel: Float,
-  val price: Double,
+    val yPixel: Float,
+    val price: Double,
 )
 
 data class OcrFrameReading(
-  val pairName: String,
-  val isOtc: Boolean,
-  val currentPrice: Double?,
-  val timeframeLabel: String,
-  val candleCountdown: String?,
-  val scalePoints: List<PriceScalePoint>,
-  val ocrClarityScore: Double,
-  val usedFallback: Boolean,
-  val rawLabelsDetected: List<String>,
+    val pairName: String,
+    val isOtc: Boolean,
+    val currentPrice: Double?,
+    val timeframeLabel: String,
+    val candleCountdown: String?,
+    val scalePoints: List<PriceScalePoint>,
+    val ocrClarityScore: Double,
+    val usedFallback: Boolean,
+    val rawLabelsDetected: List<String>,
 )
 
 data class CriterionEvaluation(
-  val name: String,
-  val detail: String,
-  val scoreEarned: Int,
-  val maxScore: Int,
-  val passed: Boolean,
-  val bullishAligned: Boolean,
-  val bearishAligned: Boolean,
+    val name: String,
+    val detail: String,
+    val scoreEarned: Int,
+    val maxScore: Int,
+    val passed: Boolean,
+    val bullishAligned: Boolean,
+    val bearishAligned: Boolean,
 )
 
 data class SupportResistanceSummary(
-  val immediateSupport: PriceZone?,
-  val strongSupport: PriceZone?,
-  val immediateResistance: PriceZone?,
-  val strongResistance: PriceZone?,
-  val allZones: List<PriceZone>,
+    val immediateSupport: PriceZone?,
+    val strongSupport: PriceZone?,
+    val immediateResistance: PriceZone?,
+    val strongResistance: PriceZone?,
+    val allZones: List<PriceZone>,
 )
 
 data class SignalAnalysisResult(
-  val timestampMs: Long,
-  val mode: AnalyzerMode,
-  val pairName: String,
-  val isOtc: Boolean,
-  val currentPrice: Double,
-  val priceIsNormalizedFallback: Boolean,
-  val timeframeLabel: String,
-  val candleCountdown: String?,
-  val trend: TrendDirection,
-  val signal: SignalAction,
-  val confidencePercent: Int,
-  val thresholdPercent: Int = 65,
-  val pattern: CandlestickPattern,
-  val wickRejection: WickRejection,
-  val indicators: IndicatorSnapshot,
-  val srSummary: SupportResistanceSummary,
-  val candles: List<Candle>,
-  val criteria: List<CriterionEvaluation>,
-  val decisionSummary: String,
-  val ocrClarityScore: Double,
-  val previewBitmap: Bitmap? = null,
-  val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
+    val timestampMs: Long,
+    val mode: AnalyzerMode,
+    val pairName: String,
+    val isOtc: Boolean,
+    val currentPrice: Double,
+    val priceIsNormalizedFallback: Boolean,
+    val timeframeLabel: String,
+    val candleCountdown: String?,
+    val trend: TrendDirection,
+    val signal: SignalAction,
+    val confidencePercent: Int,
+    val thresholdPercent: Int = 65,
+    val pattern: CandlestickPattern,
+    val wickRejection: WickRejection,
+    val indicators: IndicatorSnapshot,
+    val srSummary: SupportResistanceSummary,
+    val candles: List<Candle>,
+    val criteria: List<CriterionEvaluation>,
+    val decisionSummary: String,
+    val ocrClarityScore: Double,
+    val previewBitmap: Bitmap? = null,
+    val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
 
-  // Smart Money Concepts (SMC)
-  val smcStructure: String = "Not available",
+    // Smart Money Concepts (SMC)
+    val smcStructure: String = "Not available",
+    val smcStructureBreakPrice: Double? = null,
+    val smcSwingHighPrice: Double? = null,
+    val smcSwingLowPrice: Double? = null,
+    val smcLiquiditySweep: String = "None",
+    val smcFvgDirection: String = "None",
+    val smcFvgLowerPrice: Double? = null,
+    val smcFvgUpperPrice: Double? = null,
+    val smcFvgActive: Boolean = false,
 
-  // Exact price of the confirmed broken swing level.
-  val smcStructureBreakPrice: Double? = null,
+    // FVG freshness and mitigation details
+    val smcFvgStatus: String = "None",
+    val smcFvgMitigationPercent: Double = 0.0,
 
-  // Latest identified swing levels from actual candle highs and lows.
-  val smcSwingHighPrice: Double? = null,
-  val smcSwingLowPrice: Double? = null,
+    val smcOrderBlockDirection: String = "None",
+    val smcOrderBlockLowerPrice: Double? = null,
+    val smcOrderBlockUpperPrice: Double? = null,
+    val smcOrderBlockRetested: Boolean = false,
 
-  val smcLiquiditySweep: String = "None",
-  val smcFvgDirection: String = "None",
-  val smcFvgLowerPrice: Double? = null,
-  val smcFvgUpperPrice: Double? = null,
-  val smcFvgActive: Boolean = false,
-  val smcOrderBlockDirection: String = "None",
-  val smcOrderBlockLowerPrice: Double? = null,
-  val smcOrderBlockUpperPrice: Double? = null,
-  val smcOrderBlockRetested: Boolean = false,
-  val smcBullishPoints: Int = 0,
-  val smcBearishPoints: Int = 0,
-  val smcSummary: String = "SMC data not available",
+    // Order Block freshness and mitigation details
+    val smcOrderBlockStatus: String = "None",
+    val smcOrderBlockFresh: Boolean = false,
+    val smcOrderBlockMitigated: Boolean = false,
+
+    val smcBullishPoints: Int = 0,
+    val smcBearishPoints: Int = 0,
+    val smcSummary: String = "SMC data not available",
 )
 
 data class SignalLogEntry(
-  val id: Long,
-  val timestampMs: Long,
-  val pairName: String,
-  val price: Double,
-  val timeframe: String,
-  val signal: SignalAction,
-  val confidencePercent: Int,
-  val trend: TrendDirection,
-  val summary: String,
-  val notificationSent: Boolean,
-  val suppressedByCooldown: Boolean,
+    val id: Long,
+    val timestampMs: Long,
+    val pairName: String,
+    val price: Double,
+    val timeframe: String,
+    val signal: SignalAction,
+    val confidencePercent: Int,
+    val trend: TrendDirection,
+    val summary: String,
+    val notificationSent: Boolean,
+    val suppressedByCooldown: Boolean,
 )
 
 data class AnalyzerSettings(
-  val scanIntervalMs: Long = 1200L,
-  val alertCooldownSeconds: Int = 60,
-  val hudCompactMode: Boolean = false,
-  val hudEnabled: Boolean = true,
-  val notificationsEnabled: Boolean = true,
-  val themePreference: ThemePreference = ThemePreference.DARK,
-  val lateWindow20sTo5sEnabled: Boolean = false,
+    val scanIntervalMs: Long = 1200L,
+    val alertCooldownSeconds: Int = 60,
+    val hudCompactMode: Boolean = false,
+    val hudEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val themePreference: ThemePreference = ThemePreference.DARK,
+    val lateWindow20sTo5sEnabled: Boolean = false,
 )
 
 data class ScanStatus(
-  val isScanning: Boolean = false,
-  val isHudVisible: Boolean = false,
-  val framesProcessed: Int = 0,
-  val lastScanTimestampMs: Long = 0L,
-  val lastNotificationTimestampMs: Long = 0L,
-  val statusMessage: String = "Ready — grant permissions or test in Frame Lab",
+    val isScanning: Boolean = false,
+    val isHudVisible: Boolean = false,
+    val framesProcessed: Int = 0,
+    val lastScanTimestampMs: Long = 0L,
+    val lastNotificationTimestampMs: Long = 0L,
+    val statusMessage: String = "Ready — grant permissions or test in Frame Lab",
 )
