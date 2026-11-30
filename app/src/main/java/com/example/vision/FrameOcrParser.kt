@@ -302,7 +302,7 @@ class FrameOcrParser {
 
                 if (isRightPriceAxis && isChartArea) {
                     candidatePrices.add(
-                        PriceCandidate(value, Rect(box))
+                        PriceCandidate(value, box)
                     )
 
                     rawScalePoints.add(
