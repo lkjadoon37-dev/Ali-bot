@@ -288,9 +288,13 @@ object SignalConfirmationEngine {
             opposingRaw >= 40 &&
                 abs(bullTotalRaw - bearTotalRaw) < 22
 
+        val countdownSeconds = parseCountdownSeconds(ocrReading.candleCountdown)
+        val signalWindowOpen = countdownSeconds != null && countdownSeconds in 32..59
+
         val cappedConfidence = when {
             unreliableData -> minOf(dominantRaw, 60)
             !ocrClear -> minOf(dominantRaw, 60)
+            !signalWindowOpen -> minOf(dominantRaw, 49)
             isChoppyOrDoji || isEmaChop -> minOf(dominantRaw, 58)
             hasDirectionConflict -> minOf(dominantRaw, 62)
             else -> dominantRaw.coerceIn(0, 100)
@@ -333,6 +337,7 @@ object SignalConfirmationEngine {
         val finalSignal = when {
             unreliableData -> SignalAction.WAIT
             !ocrClear -> SignalAction.WAIT
+            !signalWindowOpen -> SignalAction.WAIT
             else -> rawCandidateSignal
         }
 
@@ -471,6 +476,13 @@ object SignalConfirmationEngine {
                 !ocrClear ->
                     "WAIT ($cappedConfidence%): OCR clarity too low"
 
+                !signalWindowOpen ->
+                    if (countdownSeconds == null) {
+                        "WAIT: Candle countdown unavailable; signal window is 59–32 seconds."
+                    } else {
+                        "WAIT: Signal window is 59–32 seconds; current countdown is ${countdownSeconds}s."
+                    }
+
                 isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
 
@@ -533,5 +545,15 @@ object SignalConfirmationEngine {
             smcBearishPoints = smartMoney.bearishPoints,
             smcSummary = smartMoney.summary,
         )
+    }
+
+    private fun parseCountdownSeconds(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.trim().split(":")
+        if (parts.size != 2) return null
+        val minutes = parts[0].toIntOrNull() ?: return null
+        val seconds = parts[1].toIntOrNull() ?: return null
+        if (minutes != 0 || seconds !in 0..59) return null
+        return seconds
     }
 }
