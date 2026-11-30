@@ -2,6 +2,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
@@ -36,6 +37,7 @@ import kotlinx.coroutines.withContext
 data class PermissionSnapshot(
     val overlayGranted: Boolean = false,
     val notificationsGranted: Boolean = true,
+    val usageAccessGranted: Boolean = false,
 )
 
 class ChartAnalysisViewModel(application: Application) : AndroidViewModel(application) {
@@ -85,7 +87,31 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
         _permissionSnapshot.value = PermissionSnapshot(
             overlayGranted = Settings.canDrawOverlays(appContext),
             notificationsGranted = notificationsGranted,
+            usageAccessGranted = hasUsageAccess(),
         )
+    }
+
+    private fun hasUsageAccess(): Boolean {
+        return try {
+            val appOps = appContext.getSystemService(android.content.Context.APP_OPS_SERVICE) as AppOpsManager
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                appOps.unsafeCheckOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    appContext.packageName,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                appOps.checkOpNoThrow(
+                    AppOpsManager.OPSTR_GET_USAGE_STATS,
+                    android.os.Process.myUid(),
+                    appContext.packageName,
+                )
+            }
+            mode == AppOpsManager.MODE_ALLOWED
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun startLiveScreenScan(resultCode: Int, resultData: Intent) {
