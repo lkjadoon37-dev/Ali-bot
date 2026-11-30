@@ -368,6 +368,7 @@ class AnalyzerUnitTest {
     assertEquals(SignalAction.CALL, evaluateAt("00:59"))
     assertEquals(SignalAction.CALL, evaluateAt("00:32"))
     assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+    assertEquals(SignalAction.WAIT, evaluateAt("00:15"))
   }
 
   @Test
