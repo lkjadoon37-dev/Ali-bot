@@ -1,3 +1,4 @@
+
 package com.example.analysis
 
 import com.example.model.AnalyzerMode
@@ -57,20 +58,9 @@ object SignalConfirmationEngine {
             atr = indicators.atr,
         )
 
+        // SMC is display-only. It never contributes to indicator scoring.
         val smartMoney = SmartMoneyAnalyzer.analyze(candles)
         val divergence = MomentumDivergenceAnalyzer.analyze(candles)
-        val trendBias = TrendBiasAnalyzer.analyze(indicators)
-
-        val smcBullConfirmed =
-            smartMoney.bullishPoints >= 2 &&
-                smartMoney.bullishPoints > smartMoney.bearishPoints
-
-        val smcBearConfirmed =
-            smartMoney.bearishPoints >= 2 &&
-                smartMoney.bearishPoints > smartMoney.bullishPoints
-
-        val smcScoreBull = smartMoney.bullishPoints.coerceIn(0, 10)
-        val smcScoreBear = smartMoney.bearishPoints.coerceIn(0, 10)
 
         val lastCandle = candles.last()
 
@@ -154,7 +144,7 @@ object SignalConfirmationEngine {
         val macdScoreBull = if (macdBull) 10 else 0
         val macdScoreBear = if (macdBear) 10 else 0
 
-        // Stochastic 14/3/3 confirmation.
+        // Stochastic 14/3/3.
         val stochasticK = indicators.currentStochasticK
         val stochasticD = indicators.currentStochasticD
         val previousStochasticK = indicators.previousStochasticK
@@ -241,9 +231,6 @@ object SignalConfirmationEngine {
         val divergenceScoreBull = divergence.bullishScore
         val divergenceScoreBear = divergence.bearishScore
 
-        val trendBiasScoreBull = trendBias.bullishScore
-        val trendBiasScoreBear = trendBias.bearishScore
-
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0)
                 .toInt()
@@ -253,6 +240,7 @@ object SignalConfirmationEngine {
             ocrReading.ocrClarityScore >= 0.55 &&
                 !ocrReading.usedFallback
 
+        // Indicator engine scoring only. No SMC or EMA50 points.
         val bullTotalRaw =
             trendScoreBull +
                 emaScoreBull +
@@ -262,8 +250,6 @@ object SignalConfirmationEngine {
                 srScoreBull +
                 patternScoreBull +
                 divergenceScoreBull +
-                trendBiasScoreBull +
-                smcScoreBull +
                 ocrPoints
 
         val bearTotalRaw =
@@ -275,8 +261,6 @@ object SignalConfirmationEngine {
                 srScoreBear +
                 patternScoreBear +
                 divergenceScoreBear +
-                trendBiasScoreBear +
-                smcScoreBear +
                 ocrPoints
 
         val isBullCandidate = bullTotalRaw >= bearTotalRaw
@@ -312,15 +296,11 @@ object SignalConfirmationEngine {
             else -> dominantRaw.coerceIn(0, 100)
         }
 
-        val countdownAllowsEntry =
-            countdownAllowsEntry(ocrReading.candleCountdown)
-
         val bullStructureSupport =
             (if (trendBullish) 1 else 0) +
                 (if (emaScoreBull >= 9) 1 else 0) +
                 (if (srScoreBull >= 12) 1 else 0) +
                 (if (patternScoreBull >= 10) 1 else 0) +
-                (if (smcScoreBull > smcScoreBear) 1 else 0) +
                 (if (macdBull || rsiBull) 1 else 0) +
                 (if (stochasticBull) 1 else 0)
 
@@ -329,14 +309,10 @@ object SignalConfirmationEngine {
                 (if (emaScoreBear >= 9) 1 else 0) +
                 (if (srScoreBear >= 12) 1 else 0) +
                 (if (patternScoreBear >= 10) 1 else 0) +
-                (if (smcScoreBear > smcScoreBull) 1 else 0) +
                 (if (macdBear || rsiBear) 1 else 0) +
                 (if (stochasticBear) 1 else 0)
 
         val rawCandidateSignal = when {
-            !countdownAllowsEntry ->
-                SignalAction.WAIT
-
             cappedConfidence < THRESHOLD_PERCENT ->
                 SignalAction.WAIT
 
@@ -369,19 +345,6 @@ object SignalConfirmationEngine {
         val orderBlockStatus = orderBlock?.status ?: "None"
         val orderBlockFresh = orderBlock?.isFresh ?: false
         val orderBlockMitigated = orderBlock?.isMitigated ?: false
-
-        val fvgDetail = if (fvg != null) {
-            "${fvg.direction.name} $fvgStatus " +
-                "(${String.format("%.1f", fvgMitigation)}% mitigated)"
-        } else {
-            "No active FVG"
-        }
-
-        val orderBlockDetail = if (orderBlock != null) {
-            "${orderBlock.direction.name} $orderBlockStatus"
-        } else {
-            "No active Order Block"
-        }
 
         val rejectionZone =
             wickRejection.nearResistanceZone
@@ -418,15 +381,6 @@ object SignalConfirmationEngine {
                 passed = if (isBullCandidate) emaBullAligned else emaBearAligned,
                 bullishAligned = emaBullAligned,
                 bearishAligned = emaBearAligned,
-            ),
-            CriterionEvaluation(
-                name = "EMA 21 / EMA 50 Trend Bias",
-                detail = trendBias.summary,
-                scoreEarned = if (isBullCandidate) trendBiasScoreBull else trendBiasScoreBear,
-                maxScore = 5,
-                passed = if (isBullCandidate) trendBias.bullish else trendBias.bearish,
-                bullishAligned = trendBias.bullish,
-                bearishAligned = trendBias.bearish,
             ),
             CriterionEvaluation(
                 name = "RSI 14",
@@ -501,27 +455,14 @@ object SignalConfirmationEngine {
                 bullishAligned = ocrClear,
                 bearishAligned = ocrClear,
             ),
-            CriterionEvaluation(
-                name = "SMC: BOS / CHoCH / Sweep / FVG / Order Block",
-                detail =
-                    "${smartMoney.structure} @ ${
-                        smartMoney.structureBreakPrice ?: "N/A"
-                    } | ${smartMoney.liquiditySweep} | " +
-                        "FVG: $fvgDetail | OB: $orderBlockDetail",
-                scoreEarned = if (isBullCandidate) smcScoreBull else smcScoreBear,
-                maxScore = 10,
-                passed = smcBullConfirmed || smcBearConfirmed,
-                bullishAligned = smcBullConfirmed,
-                bearishAligned = smcBearConfirmed,
-            ),
         )
 
         val summaryText = when (finalSignal) {
             SignalAction.CALL ->
-                "CALL confirmed at $cappedConfidence%: M1 bullish weighted setup$rejectionTag"
+                "CALL confirmed at $cappedConfidence%: M1 bullish indicator setup$rejectionTag"
 
             SignalAction.PUT ->
-                "PUT confirmed at $cappedConfidence%: M1 bearish weighted setup$rejectionTag"
+                "PUT confirmed at $cappedConfidence%: M1 bearish indicator setup$rejectionTag"
 
             SignalAction.WAIT -> when {
                 unreliableData ->
@@ -530,17 +471,14 @@ object SignalConfirmationEngine {
                 !ocrClear ->
                     "WAIT ($cappedConfidence%): OCR clarity too low"
 
-                !countdownAllowsEntry ->
-                    "WAIT ($cappedConfidence%): M1 countdown unavailable or entry window closing"
-
                 isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
 
                 hasDirectionConflict ->
-                    "WAIT ($cappedConfidence%): Conflicting signals$rejectionTag"
+                    "WAIT ($cappedConfidence%): Conflicting indicator signals$rejectionTag"
 
                 else ->
-                    "WAIT ($cappedConfidence%): M1 setup score below required threshold$rejectionTag"
+                    "WAIT ($cappedConfidence%): Indicator setup score below required threshold$rejectionTag"
             }
         }
 
@@ -595,19 +533,5 @@ object SignalConfirmationEngine {
             smcBearishPoints = smartMoney.bearishPoints,
             smcSummary = smartMoney.summary,
         )
-    }
-
-    private fun countdownAllowsEntry(countdown: String?): Boolean {
-        if (countdown.isNullOrBlank()) return false
-
-        val parts = countdown.trim().split(':')
-        if (parts.size != 2) return false
-
-        val minutes = parts[0].toIntOrNull() ?: return false
-        val seconds = parts[1].toIntOrNull() ?: return false
-
-        if (minutes < 0 || seconds !in 0..59) return false
-
-        return minutes * 60 + seconds >= 32
     }
 }
