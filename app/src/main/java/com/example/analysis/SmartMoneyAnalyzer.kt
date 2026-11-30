@@ -307,7 +307,7 @@ object SmartMoneyAnalyzer {
                 continue
             }
 
-            if (bullishCross && availableHigh != null) {
+            if (bullishCross) {
                 return BreakEvent(
                     index = i,
                     direction = TrendDirection.BULLISH,
@@ -315,7 +315,7 @@ object SmartMoneyAnalyzer {
                 )
             }
 
-            if (bearishCross && availableLow != null) {
+            if (bearishCross) {
                 return BreakEvent(
                     index = i,
                     direction = TrendDirection.BEARISH,
