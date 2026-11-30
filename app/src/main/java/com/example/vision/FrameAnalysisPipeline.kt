@@ -254,18 +254,15 @@ class FrameAnalysisPipeline(
         val finalResult = if (isWrongLiveTimeframe) {
             result.copy(
                 signal = SignalAction.WAIT,
-                confidencePercent = 0,
                 decisionSummary =
                     "WAIT: M1 chart required. Detected timeframe: " +
                         effectiveOcr.timeframeLabel,
 
                 smcSignal = SignalAction.WAIT,
-                smcConfidencePercent = 0,
                 smcDecisionSummary =
                     "SMC WAIT: M1 chart required",
 
                 reversalSignal = SignalAction.WAIT,
-                reversalConfidencePercent = 0,
                 reversalPhase = "M1 REQUIRED",
                 reversalEarlyWarning = false,
                 reversalConfirmed = false,
