@@ -3,7 +3,6 @@ package com.example.analysis
 
 import com.example.model.Candle
 import com.example.model.TrendDirection
-import kotlin.math.abs
 import kotlin.math.max
 
 data class FairValueGap(
@@ -22,6 +21,9 @@ data class OrderBlock(
 
 data class SmartMoneySnapshot(
     val structure: String,
+    val structureBreakPrice: Double?,
+    val swingHighPrice: Double?,
+    val swingLowPrice: Double?,
     val liquiditySweep: String,
     val fvg: FairValueGap?,
     val orderBlock: OrderBlock?,
@@ -36,6 +38,9 @@ object SmartMoneyAnalyzer {
         if (candles.size < 12) {
             return SmartMoneySnapshot(
                 structure = "INSUFFICIENT CANDLES",
+                structureBreakPrice = null,
+                swingHighPrice = null,
+                swingLowPrice = null,
                 liquiditySweep = "UNKNOWN",
                 fvg = null,
                 orderBlock = null,
@@ -46,20 +51,28 @@ object SmartMoneyAnalyzer {
         }
 
         val last = candles.last()
-        val previous = candles[candles.lastIndex - 1]
         val recent = candles.takeLast(30)
 
+        // Confirmed local swing points from actual candle highs and lows.
         val swingHighs = recent.dropLast(2).windowed(3)
-            .filter { it[1].high >= it[0].high && it[1].high > it[2].high }
+            .filter {
+                it[1].high >= it[0].high &&
+                    it[1].high > it[2].high
+            }
             .map { it[1].high }
 
         val swingLows = recent.dropLast(2).windowed(3)
-            .filter { it[1].low <= it[0].low && it[1].low < it[2].low }
+            .filter {
+                it[1].low <= it[0].low &&
+                    it[1].low < it[2].low
+            }
             .map { it[1].low }
 
         val priorHigh = swingHighs.lastOrNull()
         val priorLow = swingLows.lastOrNull()
 
+        // A structure break is confirmed only by candle close beyond
+        // the actual previously identified swing level.
         val bullishBreak = priorHigh != null && last.close > priorHigh
         val bearishBreak = priorLow != null && last.close < priorLow
 
@@ -75,18 +88,31 @@ object SmartMoneyAnalyzer {
         }
 
         val structure = when {
-            bullishBreak && priorTrend == TrendDirection.BEARISH -> "BULLISH CHoCH"
-            bearishBreak && priorTrend == TrendDirection.BULLISH -> "BEARISH CHoCH"
+            bullishBreak && priorTrend == TrendDirection.BEARISH ->
+                "BULLISH CHoCH"
+
+            bearishBreak && priorTrend == TrendDirection.BULLISH ->
+                "BEARISH CHoCH"
+
             bullishBreak -> "BULLISH BOS"
             bearishBreak -> "BEARISH BOS"
             else -> "NO STRUCTURE BREAK"
         }
 
+        // Store the exact broken swing price, not the latest candle close.
+        val structureBreakPrice = when {
+            bullishBreak -> priorHigh
+            bearishBreak -> priorLow
+            else -> null
+        }
+
         val sweepLow = priorLow != null &&
-            last.low < priorLow && last.close > priorLow
+            last.low < priorLow &&
+            last.close > priorLow
 
         val sweepHigh = priorHigh != null &&
-            last.high > priorHigh && last.close < priorHigh
+            last.high > priorHigh &&
+            last.close < priorHigh
 
         val liquiditySweep = when {
             sweepLow -> "SELL-SIDE LIQUIDITY SWEPT"
@@ -95,7 +121,11 @@ object SmartMoneyAnalyzer {
         }
 
         val fvg = detectFvg(candles)
-        val orderBlock = detectOrderBlock(candles, bullishBreak, bearishBreak)
+        val orderBlock = detectOrderBlock(
+            candles,
+            bullishBreak,
+            bearishBreak
+        )
 
         var bull = 0
         var bear = 0
@@ -119,6 +149,9 @@ object SmartMoneyAnalyzer {
 
         return SmartMoneySnapshot(
             structure = structure,
+            structureBreakPrice = structureBreakPrice,
+            swingHighPrice = priorHigh,
+            swingLowPrice = priorLow,
             liquiditySweep = liquiditySweep,
             fvg = fvg,
             orderBlock = orderBlock,
