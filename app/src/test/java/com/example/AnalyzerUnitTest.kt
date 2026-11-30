@@ -202,7 +202,7 @@ class AnalyzerUnitTest {
     assertEquals("EUR/USD", result.pairName.removeSuffix(" (OTC)"))
     assertTrue(result.isOtc)
     assertEquals("M1", result.timeframeLabel)
-    assertEquals("00:41", result.candleCountdown)
+    assertEquals("OCR diagnostic: price=${result.currentPrice}, labels=${result.rawLabelsDetected}, timeframe=${result.timeframeLabel}", "00:41", result.candleCountdown)
     assertEquals(1.08500, result.currentPrice!!, 0.000001)
     assertFalse(result.usedFallback)
   }
