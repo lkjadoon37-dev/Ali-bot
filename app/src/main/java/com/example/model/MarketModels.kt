@@ -130,16 +130,10 @@ data class IndicatorSnapshot(
   val currentEma21: Double,
   val previousEma21: Double,
   val atr: Double,
-
-  // EMA 50 trend filter
   val ema50Series: List<Double> = emptyList(),
   val currentEma50: Double = 0.0,
   val previousEma50: Double = 0.0,
-
-  // RSI 14 confirmation
   val rsi14: Double = 50.0,
-
-  // MACD 12, 26, 9 confirmation
   val macdLine: Double = 0.0,
   val macdSignal: Double = 0.0,
   val macdHistogram: Double = 0.0,
@@ -203,6 +197,21 @@ data class SignalAnalysisResult(
   val ocrClarityScore: Double,
   val previewBitmap: Bitmap? = null,
   val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
+
+  // Smart Money Concepts (SMC) - default values keep old constructors compatible.
+  val smcStructure: String = "Not available",
+  val smcLiquiditySweep: String = "None",
+  val smcFvgDirection: String = "None",
+  val smcFvgLowerPrice: Double? = null,
+  val smcFvgUpperPrice: Double? = null,
+  val smcFvgActive: Boolean = false,
+  val smcOrderBlockDirection: String = "None",
+  val smcOrderBlockLowerPrice: Double? = null,
+  val smcOrderBlockUpperPrice: Double? = null,
+  val smcOrderBlockRetested: Boolean = false,
+  val smcBullishPoints: Int = 0,
+  val smcBearishPoints: Int = 0,
+  val smcSummary: String = "SMC data not available",
 )
 
 data class SignalLogEntry(
