@@ -15,104 +15,6 @@ object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 65
     private const val MIN_REQUIRED_CANDLES = 50
-    private const val MIN_SIGNAL_SECOND = 32
-    private const val MAX_SIGNAL_SECOND = 59
-
-    private var lastSeenSeconds: Int? = null
-    private var lastPairTimeframeKey: String? = null
-    private var candleCounter: Long = 0L
-    private var evaluatedCandleKey: String? = null
-
-    @Synchronized
-    private fun evaluateSignalWindow(
-        countdownRaw: String?,
-        pairName: String,
-        timeframeLabel: String,
-        mode: AnalyzerMode,
-    ): Pair<Boolean, String> {
-
-        val seconds = extractCountdownSeconds(countdownRaw)
-            ?: return Pair(false, "Waiting for valid M1 candle countdown")
-
-        // Sample scenarios use the countdown window directly.
-        // This keeps demo/test results independent from live timer history.
-        if (mode == AnalyzerMode.SAMPLE_SCENARIO) {
-            return if (seconds in MIN_SIGNAL_SECOND..MAX_SIGNAL_SECOND) {
-                Pair(true, "M1 signal window active ($seconds seconds left)")
-            } else {
-                Pair(false, "Waiting for signal window (32–59 seconds)")
-            }
-        }
-
-        val pairTfKey =
-            "${pairName.trim().uppercase()}|${timeframeLabel.trim().uppercase()}"
-
-        if (lastPairTimeframeKey != pairTfKey) {
-            lastPairTimeframeKey = pairTfKey
-            lastSeenSeconds = null
-            evaluatedCandleKey = null
-            candleCounter = 0L
-        }
-
-        val previousSeconds = lastSeenSeconds
-        lastSeenSeconds = seconds
-
-        // A countdown jump from 31 or less back into the 32–59
-        // range indicates that a new M1 candle has started.
-        val newCandleDetected =
-            previousSeconds == null ||
-                (
-                    previousSeconds < MIN_SIGNAL_SECOND &&
-                        seconds >= MIN_SIGNAL_SECOND
-                    )
-
-        if (newCandleDetected) {
-            candleCounter++
-        }
-
-        if (seconds !in MIN_SIGNAL_SECOND..MAX_SIGNAL_SECOND) {
-            return Pair(
-                false,
-                "Waiting for signal window (32–59 seconds; $seconds seconds left)"
-            )
-        }
-
-        val candleKey = "$pairTfKey#$candleCounter"
-
-        if (evaluatedCandleKey == candleKey) {
-            return Pair(false, "Signal already evaluated for this candle")
-        }
-
-        evaluatedCandleKey = candleKey
-
-        return Pair(true, "M1 signal window active ($seconds seconds left)")
-    }
-
-    private fun extractCountdownSeconds(raw: String?): Int? {
-        if (raw.isNullOrBlank()) return null
-
-        val cleaned = raw.trim()
-
-        val mmSsMatch =
-            Regex("""^00:([0-5]\d)$""").matchEntire(cleaned)
-
-        if (mmSsMatch != null) {
-            return mmSsMatch.groupValues[1]
-                .toIntOrNull()
-                ?.takeIf { it in 0..59 }
-        }
-
-        val secondsMatch =
-            Regex("""^([0-5]?\d)\s*[sS]$""").matchEntire(cleaned)
-
-        if (secondsMatch != null) {
-            return secondsMatch.groupValues[1]
-                .toIntOrNull()
-                ?.takeIf { it in 0..59 }
-        }
-
-        return null
-    }
 
     fun evaluate(
         candles: List<Candle>,
@@ -168,15 +70,13 @@ object SignalConfirmationEngine {
 
         val lastCandle = candles.last()
 
-        val prevCandle =
-            if (candles.size >= 2) candles[candles.size - 2]
-            else lastCandle
-
         val unreliableData =
             mode == AnalyzerMode.OCR_FALLBACK ||
                 ocrReading.usedFallback ||
-                (mode != AnalyzerMode.SAMPLE_SCENARIO &&
-    candles.size < MIN_REQUIRED_CANDLES) ||
+                (
+                    mode != AnalyzerMode.SAMPLE_SCENARIO &&
+                        candles.size < MIN_REQUIRED_CANDLES
+                    ) ||
                 (
                     priceIsNormalizedFallback &&
                         mode != AnalyzerMode.SAMPLE_SCENARIO
@@ -269,7 +169,7 @@ object SignalConfirmationEngine {
         val macdScoreBull = if (macdBull) 10 else 0
         val macdScoreBear = if (macdBear) 10 else 0
 
-        // 6. SUPPORT / RESISTANCE
+        // 6. SUPPORT / RESISTANCE AND WICK REJECTION
         val srScoreBull = when {
             wickRejection.hasBullishLowerWick &&
                 wickRejection.nearSupportZone != null -> 20
@@ -327,7 +227,7 @@ object SignalConfirmationEngine {
             ocrReading.ocrClarityScore >= 0.55 &&
                 !ocrReading.usedFallback
 
-        // TOTAL SCORE: 105 MAXIMUM
+        // TOTAL SCORE
         val bullTotalRaw =
             trendScoreBull +
                 emaScoreBull +
@@ -381,12 +281,8 @@ object SignalConfirmationEngine {
             else -> dominantRaw.coerceIn(0, 100)
         }
 
-        val (windowAllowed, windowReason) = evaluateSignalWindow(
-            countdownRaw = ocrReading.candleCountdown,
-            pairName = ocrReading.pairName,
-            timeframeLabel = ocrReading.timeframeLabel,
-            mode = mode,
-        )
+        // NO 32-59 SECOND TIME WINDOW GATE.
+        // Signals are evaluated whenever fresh candle data is available.
 
         // CALL / PUT REQUIRE TREND, EMA, RSI, MACD AND SMC ALIGNMENT
         val rawCandidateSignal = when {
@@ -414,11 +310,10 @@ object SignalConfirmationEngine {
             else -> SignalAction.WAIT
         }
 
-        // FINAL SAFETY GATE
+        // FINAL SAFETY GATE - NO COUNTDOWN TIME RESTRICTION
         val finalSignal = when {
             unreliableData -> SignalAction.WAIT
             !ocrClear -> SignalAction.WAIT
-            !windowAllowed -> SignalAction.WAIT
             else -> rawCandidateSignal
         }
 
@@ -555,9 +450,6 @@ object SignalConfirmationEngine {
                 !ocrClear ->
                     "WAIT ($cappedConfidence%): OCR clarity too low"
 
-                !windowAllowed ->
-                    "WAIT ($cappedConfidence%): $windowReason$rejectionTag"
-
                 isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
 
@@ -614,6 +506,25 @@ object SignalConfirmationEngine {
             criteria = criteriaList,
             decisionSummary = summaryText,
             ocrClarityScore = ocrReading.ocrClarityScore,
+
+            // SMC fields for HUD display
+            smcStructure = smartMoney.structure,
+            smcLiquiditySweep = smartMoney.liquiditySweep,
+            smcFvgDirection = smartMoney.fvg?.direction?.name ?: "None",
+            smcFvgLowerPrice = smartMoney.fvg?.lowerPrice,
+            smcFvgUpperPrice = smartMoney.fvg?.upperPrice,
+            smcFvgActive = smartMoney.fvg?.isActive ?: false,
+            smcOrderBlockDirection =
+                smartMoney.orderBlock?.direction?.name ?: "None",
+            smcOrderBlockLowerPrice =
+                smartMoney.orderBlock?.lowerPrice,
+            smcOrderBlockUpperPrice =
+                smartMoney.orderBlock?.upperPrice,
+            smcOrderBlockRetested =
+                smartMoney.orderBlock?.isRetested ?: false,
+            smcBullishPoints = smartMoney.bullishPoints,
+            smcBearishPoints = smartMoney.bearishPoints,
+            smcSummary = smartMoney.summary,
         )
     }
 }
