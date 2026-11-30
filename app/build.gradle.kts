@@ -13,7 +13,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.quotexm1.kvrxqt"
+    applicationId = "com.example.quotexm1analyzer"
     minSdk = 24
     targetSdk = 36
     versionCode = 1
