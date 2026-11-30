@@ -91,6 +91,7 @@ class ChartAnalysisViewModel(application: Application) : AndroidViewModel(applic
         )
     }
 
+    @Suppress("DEPRECATION")
     private fun hasUsageAccess(): Boolean {
         return try {
             val appOps = appContext.getSystemService(android.content.Context.APP_OPS_SERVICE) as AppOpsManager
