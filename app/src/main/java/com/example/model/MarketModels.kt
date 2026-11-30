@@ -45,17 +45,17 @@ enum class SampleScenarioType(
 ) {
   BULLISH_SUPPORT_BOUNCE(
     title = "Bullish Support Bounce",
-    subtitle = "Strong CALL (>=65%): EMA 9/21 cross + lower wick at Strong Support + volume surge",
+    subtitle = "CALL setup: EMA 9/21/50 alignment + RSI + MACD + support rejection",
     pair = "EUR/USD (OTC)",
   ),
   BEARISH_RESISTANCE_REJECT(
     title = "Bearish Resistance Rejection",
-    subtitle = "Strong PUT (>=65%): Upper wick pin bar at Strong Resistance + BB mid breakdown",
+    subtitle = "PUT setup: EMA 9/21/50 alignment + RSI + MACD + resistance rejection",
     pair = "GBP/JPY (OTC)",
   ),
   CHOPPY_SIDEWAYS_WAIT(
     title = "Choppy Consolidation",
-    subtitle = "WAIT rule (<65%): Tight BB squeeze, flat EMAs, alternating dojis",
+    subtitle = "WAIT setup: flat EMAs, weak momentum and alternating candles",
     pair = "USD/BRL (OTC)",
   ),
   OCR_MISSING_LABELS_FALLBACK(
@@ -122,29 +122,14 @@ enum class CandlestickPattern(
   NEUTRAL("Neutral Candle", TrendDirection.SIDEWAYS),
 }
 
-data class BollingerBands(
-  val upper: Double,
-  val middle: Double,
-  val lower: Double,
-  val bandwidthRatio: Double,
-  val percentB: Double,
-)
-
 data class IndicatorSnapshot(
   val ema9Series: List<Double>,
   val ema21Series: List<Double>,
-  val bbUpperSeries: List<Double>,
-  val bbMiddleSeries: List<Double>,
-  val bbLowerSeries: List<Double>,
   val currentEma9: Double,
   val previousEma9: Double,
   val currentEma21: Double,
   val previousEma21: Double,
-  val bollinger: BollingerBands,
   val atr: Double,
-  val averageVolume: Double,
-  val currentVolume: Double,
-  val volumeRatio: Double,
 
   // EMA 50 trend filter
   val ema50Series: List<Double> = emptyList(),
