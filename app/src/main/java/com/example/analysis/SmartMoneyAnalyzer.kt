@@ -123,7 +123,8 @@ object SmartMoneyAnalyzer {
             lowerHighs && lowerLows ->
                 TrendDirection.BEARISH
 
-            else -> TrendDirection.SIDEWAYS
+            else ->
+                TrendDirection.SIDEWAYS
         }
 
         val bullishBreak =
@@ -238,25 +239,22 @@ object SmartMoneyAnalyzer {
     private fun calculateAtr(candles: List<Candle>): Double {
         if (candles.size < 2) return 0.0
 
-        val ranges = candles.takeLast(15).mapIndexedNotNull { index, candle ->
-            val previous = candles.getOrNull(
-                candles.indexOf(candle) - 1
-            )
+        val startIndex = (candles.size - 15).coerceAtLeast(1)
 
-            val range = if (previous == null) {
-                candle.high - candle.low
-            } else {
-                maxOf(
-                    candle.high - candle.low,
-                    abs(candle.high - previous.close),
-                    abs(candle.low - previous.close),
-                )
-            }
+        val trueRanges = (startIndex until candles.size).mapNotNull { index ->
+            val candle = candles[index]
+            val previous = candles[index - 1]
+
+            val range = maxOf(
+                candle.high - candle.low,
+                abs(candle.high - previous.close),
+                abs(candle.low - previous.close)
+            )
 
             range.takeIf { it.isFinite() && it > 0.0 }
         }
 
-        return ranges.average().takeIf {
+        return trueRanges.average().takeIf {
             it.isFinite() && it > 0.0
         } ?: 0.0
     }
@@ -268,7 +266,6 @@ object SmartMoneyAnalyzer {
 
         if (candles.size < 3) return null
 
-        // Ignore tiny gaps smaller than 10% of ATR.
         val minimumGapSize = if (atr > 0.0) {
             atr * 0.10
         } else {
@@ -311,7 +308,7 @@ object SmartMoneyAnalyzer {
                     (
                         (upper - lowestLaterPrice) /
                             gapSize * 100.0
-                        ).coerceIn(0.0, 100.0)
+                    ).coerceIn(0.0, 100.0)
                 }
 
                 if (mitigationPercent >= 100.0) continue
@@ -353,7 +350,7 @@ object SmartMoneyAnalyzer {
                     (
                         (highestLaterPrice - lower) /
                             gapSize * 100.0
-                        ).coerceIn(0.0, 100.0)
+                    ).coerceIn(0.0, 100.0)
                 }
 
                 if (mitigationPercent >= 100.0) continue
