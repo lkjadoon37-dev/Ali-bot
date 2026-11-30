@@ -124,19 +124,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 3. EMA 50 TREND FILTER
-        val ema50Bull =
-            lastCandle.close > indicators.currentEma50 &&
-                indicators.currentEma50 >= indicators.previousEma50
-
-        val ema50Bear =
-            lastCandle.close < indicators.currentEma50 &&
-                indicators.currentEma50 <= indicators.previousEma50
-
-        val ema50ScoreBull = if (ema50Bull) 10 else 0
-        val ema50ScoreBear = if (ema50Bear) 10 else 0
-
-        // 4. RSI 14
+        // 3. RSI 14
         val rsi = indicators.rsi14
 
         val rsiBull =
@@ -157,7 +145,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 5. MACD 12 / 26 / 9
+        // 4. MACD 12 / 26 / 9
         val macdBull =
             indicators.macdLine > indicators.macdSignal &&
                 indicators.macdHistogram > 0.0
@@ -169,7 +157,7 @@ object SignalConfirmationEngine {
         val macdScoreBull = if (macdBull) 10 else 0
         val macdScoreBear = if (macdBear) 10 else 0
 
-        // 6. SUPPORT / RESISTANCE AND WICK REJECTION
+        // 5. SUPPORT / RESISTANCE AND WICK REJECTION
         val srScoreBull = when {
             wickRejection.hasBullishLowerWick &&
                 wickRejection.nearSupportZone != null -> 20
@@ -192,7 +180,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 7. CANDLESTICK PATTERN
+        // 6. CANDLESTICK PATTERN
         val patternScoreBull = when (pattern) {
             CandlestickPattern.HAMMER,
             CandlestickPattern.BULLISH_ENGULFING -> 12
@@ -217,7 +205,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 8. OCR CLARITY
+        // 7. OCR CLARITY
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0)
                 .toInt()
@@ -227,11 +215,10 @@ object SignalConfirmationEngine {
             ocrReading.ocrClarityScore >= 0.55 &&
                 !ocrReading.usedFallback
 
-        // TOTAL SCORE
+        // TOTAL SCORE - EMA 50 REMOVED
         val bullTotalRaw =
             trendScoreBull +
                 emaScoreBull +
-                ema50ScoreBull +
                 rsiScoreBull +
                 macdScoreBull +
                 srScoreBull +
@@ -241,7 +228,6 @@ object SignalConfirmationEngine {
         val bearTotalRaw =
             trendScoreBear +
                 emaScoreBear +
-                ema50ScoreBear +
                 rsiScoreBear +
                 macdScoreBear +
                 srScoreBear +
@@ -282,9 +268,8 @@ object SignalConfirmationEngine {
         }
 
         // NO 32-59 SECOND TIME WINDOW GATE.
-        // Signals are evaluated whenever fresh candle data is available.
 
-        // CALL / PUT REQUIRE TREND, EMA, RSI, MACD AND SMC ALIGNMENT
+        // CALL / PUT CONFIRMATION - NO EMA 50 FILTER
         val rawCandidateSignal = when {
             cappedConfidence < THRESHOLD_PERCENT ->
                 SignalAction.WAIT
@@ -292,7 +277,6 @@ object SignalConfirmationEngine {
             isBullCandidate &&
                 (trendBullish || srScoreBull >= 12) &&
                 emaScoreBull >= 9 &&
-                ema50Bull &&
                 rsiBull &&
                 macdBull &&
                 smcBullConfirmed ->
@@ -301,7 +285,6 @@ object SignalConfirmationEngine {
             !isBullCandidate &&
                 (trendBearish || srScoreBear >= 12) &&
                 emaScoreBear >= 9 &&
-                ema50Bear &&
                 rsiBear &&
                 macdBear &&
                 smcBearConfirmed ->
@@ -310,7 +293,7 @@ object SignalConfirmationEngine {
             else -> SignalAction.WAIT
         }
 
-        // FINAL SAFETY GATE - NO COUNTDOWN TIME RESTRICTION
+        // FINAL SAFETY GATE
         val finalSignal = when {
             unreliableData -> SignalAction.WAIT
             !ocrClear -> SignalAction.WAIT
@@ -352,21 +335,6 @@ object SignalConfirmationEngine {
                 passed = if (isBullCandidate) emaBullAligned else emaBearAligned,
                 bullishAligned = emaBullAligned,
                 bearishAligned = emaBearAligned,
-            ),
-            CriterionEvaluation(
-                name = "EMA 50 Trend Filter",
-                detail = if (ema50Bull) {
-                    "Price above rising EMA 50"
-                } else if (ema50Bear) {
-                    "Price below falling EMA 50"
-                } else {
-                    "EMA 50 trend not confirmed"
-                },
-                scoreEarned = if (isBullCandidate) ema50ScoreBull else ema50ScoreBear,
-                maxScore = 10,
-                passed = if (isBullCandidate) ema50Bull else ema50Bear,
-                bullishAligned = ema50Bull,
-                bearishAligned = ema50Bear,
             ),
             CriterionEvaluation(
                 name = "RSI 14",
@@ -438,10 +406,10 @@ object SignalConfirmationEngine {
 
         val summaryText = when (finalSignal) {
             SignalAction.CALL ->
-                "CALL confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
+                "CALL confirmed at $cappedConfidence%: EMA 9/21 + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.PUT ->
-                "PUT confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
+                "PUT confirmed at $cappedConfidence%: EMA 9/21 + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.WAIT -> when {
                 unreliableData ->
@@ -455,12 +423,6 @@ object SignalConfirmationEngine {
 
                 hasDirectionConflict ->
                     "WAIT ($cappedConfidence%): Conflicting signals$rejectionTag"
-
-                isBullCandidate && !ema50Bull ->
-                    "WAIT ($cappedConfidence%): EMA 50 bullish trend not confirmed"
-
-                !isBullCandidate && !ema50Bear ->
-                    "WAIT ($cappedConfidence%): EMA 50 bearish trend not confirmed"
 
                 isBullCandidate && !rsiBull ->
                     "WAIT ($cappedConfidence%): RSI bullish confirmation missing"
