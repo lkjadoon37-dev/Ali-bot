@@ -14,14 +14,14 @@ import kotlin.math.abs
 object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 65
-    private const val MIN_SIGNAL_SECOND = 32
-    private const val MAX_SIGNAL_SECOND = 59
     private const val MIN_REQUIRED_CANDLES = 12
+    private const val ROLLOVER_DETECT_MAX_SECONDS = 10
+    private const val NEW_CANDLE_MIN_SECONDS = 50
 
-    private var lockedCandleKey: String? = null
     private var lastSeenSeconds: Int? = null
     private var lastPairTimeframeKey: String? = null
     private var candleCounter: Long = 0L
+    private var evaluatedCandleKey: String? = null
 
     @Synchronized
     private fun evaluateSignalWindow(
@@ -34,40 +34,41 @@ object SignalConfirmationEngine {
             "${pairName.trim().uppercase()}|${timeframeLabel.trim().uppercase()}"
 
         if (lastPairTimeframeKey != pairTfKey) {
-            candleCounter++
-            lockedCandleKey = null
-            lastSeenSeconds = null
             lastPairTimeframeKey = pairTfKey
+            lastSeenSeconds = null
+            evaluatedCandleKey = null
+            candleCounter = 0L
         }
 
         val seconds = extractCountdownSeconds(countdownRaw)
-            ?: return Pair(false, "Waiting for valid candle countdown")
+            ?: return Pair(false, "Waiting for valid M1 candle countdown")
 
         val previousSeconds = lastSeenSeconds
-
-        if (previousSeconds != null && seconds > previousSeconds + 2) {
-            candleCounter++
-            lockedCandleKey = null
-        }
-
         lastSeenSeconds = seconds
 
+        // Startup is never a signal point.
+        // Wait until a real M1 rollover is observed.
+        if (previousSeconds == null) {
+            return Pair(false, "Waiting for current candle to close")
+        }
+
+        val rolloverDetected =
+            previousSeconds <= ROLLOVER_DETECT_MAX_SECONDS &&
+                seconds >= NEW_CANDLE_MIN_SECONDS
+
+        if (!rolloverDetected) {
+            return Pair(false, "Waiting for M1 candle close ($seconds seconds left)")
+        }
+
+        candleCounter++
         val candleKey = "$pairTfKey#$candleCounter"
 
-        if (lockedCandleKey == candleKey) {
-            return Pair(false, "Signal locked for this candle ($seconds seconds left)")
+        if (evaluatedCandleKey == candleKey) {
+            return Pair(false, "Signal already evaluated for this candle")
         }
 
-        if (seconds > MAX_SIGNAL_SECOND) {
-            return Pair(false, "Countdown above 59-second window")
-        }
-
-        if (seconds < MIN_SIGNAL_SECOND) {
-            lockedCandleKey = candleKey
-            return Pair(false, "Signal window closed below 32 seconds")
-        }
-
-        return Pair(true, "Signal window open ($seconds seconds left)")
+        evaluatedCandleKey = candleKey
+        return Pair(true, "New M1 candle opened; previous candle closed")
     }
 
     private fun extractCountdownSeconds(raw: String?): Int? {
