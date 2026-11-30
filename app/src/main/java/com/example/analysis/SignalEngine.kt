@@ -4,6 +4,7 @@ import com.example.model.AnalyzerMode
 import com.example.model.Candle
 import com.example.model.OcrFrameReading
 import com.example.model.SignalAnalysisResult
+import com.example.model.SignalAction
 import com.example.model.SupportResistanceSummary
 
 data class EmaPairSeries(
