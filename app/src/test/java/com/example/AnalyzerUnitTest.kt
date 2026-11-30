@@ -1,7 +1,6 @@
 
 package com.example
 
-import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
 import com.example.analysis.SupportResistanceDetector
@@ -224,7 +223,7 @@ class AnalyzerUnitTest {
       OcrTextElement("M1", null),
       OcrTextElement(
         "00:41",
-        Rect(820, 300, 870, 330)
+        OcrBounds(820, 300, 870, 330)
       ),
       OcrTextElement(
         "1.08500",
