@@ -15,8 +15,8 @@ object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 65
     private const val MIN_REQUIRED_CANDLES = 50
-    private const val ROLLOVER_DETECT_MAX_SECONDS = 10
-    private const val NEW_CANDLE_MIN_SECONDS = 50
+    private const val MIN_SIGNAL_SECOND = 32
+    private const val MAX_SIGNAL_SECOND = 59
 
     private var lastSeenSeconds: Int? = null
     private var lastPairTimeframeKey: String? = null
@@ -28,7 +28,21 @@ object SignalConfirmationEngine {
         countdownRaw: String?,
         pairName: String,
         timeframeLabel: String,
+        mode: AnalyzerMode,
     ): Pair<Boolean, String> {
+
+        val seconds = extractCountdownSeconds(countdownRaw)
+            ?: return Pair(false, "Waiting for valid M1 candle countdown")
+
+        // Sample scenarios use the countdown window directly.
+        // This keeps demo/test results independent from live timer history.
+        if (mode == AnalyzerMode.SAMPLE_SCENARIO) {
+            return if (seconds in MIN_SIGNAL_SECOND..MAX_SIGNAL_SECOND) {
+                Pair(true, "M1 signal window active ($seconds seconds left)")
+            } else {
+                Pair(false, "Waiting for signal window (32–59 seconds)")
+            }
+        }
 
         val pairTfKey =
             "${pairName.trim().uppercase()}|${timeframeLabel.trim().uppercase()}"
@@ -40,25 +54,29 @@ object SignalConfirmationEngine {
             candleCounter = 0L
         }
 
-        val seconds = extractCountdownSeconds(countdownRaw)
-            ?: return Pair(false, "Waiting for valid M1 candle countdown")
-
         val previousSeconds = lastSeenSeconds
         lastSeenSeconds = seconds
 
-        if (previousSeconds == null) {
-            return Pair(false, "Waiting for current candle to close")
+        // A countdown jump from 31 or less back into the 32–59
+        // range indicates that a new M1 candle has started.
+        val newCandleDetected =
+            previousSeconds == null ||
+                (
+                    previousSeconds < MIN_SIGNAL_SECOND &&
+                        seconds >= MIN_SIGNAL_SECOND
+                    )
+
+        if (newCandleDetected) {
+            candleCounter++
         }
 
-        val rolloverDetected =
-            previousSeconds <= ROLLOVER_DETECT_MAX_SECONDS &&
-                seconds >= NEW_CANDLE_MIN_SECONDS
-
-        if (!rolloverDetected) {
-            return Pair(false, "Waiting for M1 candle close ($seconds seconds left)")
+        if (seconds !in MIN_SIGNAL_SECOND..MAX_SIGNAL_SECOND) {
+            return Pair(
+                false,
+                "Waiting for signal window (32–59 seconds; $seconds seconds left)"
+            )
         }
 
-        candleCounter++
         val candleKey = "$pairTfKey#$candleCounter"
 
         if (evaluatedCandleKey == candleKey) {
@@ -66,7 +84,8 @@ object SignalConfirmationEngine {
         }
 
         evaluatedCandleKey = candleKey
-        return Pair(true, "New M1 candle opened; previous candle closed")
+
+        return Pair(true, "M1 signal window active ($seconds seconds left)")
     }
 
     private fun extractCountdownSeconds(raw: String?): Int? {
@@ -74,14 +93,22 @@ object SignalConfirmationEngine {
 
         val cleaned = raw.trim()
 
-        val mmSsMatch = Regex("""^00:([0-5]\d)$""").matchEntire(cleaned)
+        val mmSsMatch =
+            Regex("""^00:([0-5]\d)$""").matchEntire(cleaned)
+
         if (mmSsMatch != null) {
-            return mmSsMatch.groupValues[1].toIntOrNull()?.takeIf { it in 0..59 }
+            return mmSsMatch.groupValues[1]
+                .toIntOrNull()
+                ?.takeIf { it in 0..59 }
         }
 
-        val secondsMatch = Regex("""^([0-5]?\d)\s*[sS]$""").matchEntire(cleaned)
+        val secondsMatch =
+            Regex("""^([0-5]?\d)\s*[sS]$""").matchEntire(cleaned)
+
         if (secondsMatch != null) {
-            return secondsMatch.groupValues[1].toIntOrNull()?.takeIf { it in 0..59 }
+            return secondsMatch.groupValues[1]
+                .toIntOrNull()
+                ?.takeIf { it in 0..59 }
         }
 
         return null
@@ -140,8 +167,10 @@ object SignalConfirmationEngine {
                 smartMoney.bearishPoints > smartMoney.bullishPoints
 
         val lastCandle = candles.last()
+
         val prevCandle =
-            if (candles.size >= 2) candles[candles.size - 2] else lastCandle
+            if (candles.size >= 2) candles[candles.size - 2]
+            else lastCandle
 
         val unreliableData =
             mode == AnalyzerMode.OCR_FALLBACK ||
@@ -289,7 +318,9 @@ object SignalConfirmationEngine {
 
         // 8. OCR CLARITY
         val ocrPoints =
-            (ocrReading.ocrClarityScore * 8.0).toInt().coerceIn(0, 8)
+            (ocrReading.ocrClarityScore * 8.0)
+                .toInt()
+                .coerceIn(0, 8)
 
         val ocrClear =
             ocrReading.ocrClarityScore >= 0.55 &&
@@ -353,6 +384,7 @@ object SignalConfirmationEngine {
             countdownRaw = ocrReading.candleCountdown,
             pairName = ocrReading.pairName,
             timeframeLabel = ocrReading.timeframeLabel,
+            mode = mode,
         )
 
         // CALL / PUT REQUIRE TREND, EMA, RSI, MACD AND SMC ALIGNMENT
