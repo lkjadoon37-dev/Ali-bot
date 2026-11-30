@@ -380,59 +380,55 @@ class FrameOcrParser {
             """^(?:[0-5]?\d:[0-5]\d|[0-5]?\d\s*[sS])$"""
         )
 
-        val countdown: String? = activePriceCandidate?.let { candidate ->
-
-            val matchingTimers = elements.mapNotNull { element ->
-
-                val timerBox = element.boundingBox
-                    ?: return@mapNotNull null
-
-                val timerText = element.text.trim().replace(Regex("\\s+"), "")
-
-                if (!countdownRegex.matches(timerText)) {
-                    return@mapNotNull null
-                }
-
-                val priceBox = candidate.box
-
-                val verticalTolerance = maxOf(
-                    12,
-                    maxOf(
-                        (priceBox.bottom - priceBox.top),
-                        (timerBox.bottom - timerBox.top)
-                    )
-                )
-
-                val verticalDistance = abs(
-                    ((priceBox.top + priceBox.bottom) / 2) - ((timerBox.top + timerBox.bottom) / 2)
-                )
-
-                val horizontalGap = when {
-                    timerBox.left >= priceBox.right ->
-                        timerBox.left - priceBox.right
-
-                    priceBox.left >= timerBox.right ->
-                        priceBox.left - timerBox.right
-
-                    else -> 0
-                }
-
-                val maxHorizontalGap = maxOf(
-                    120,
-                    (priceBox.bottom - priceBox.top) * 4
-                )
-
-                if (
-                    verticalDistance <= verticalTolerance &&
-                    horizontalGap <= maxHorizontalGap
-                ) {
-                    timerText
-                } else {
-                    null
-                }
+        val countdownCandidates = elements.mapNotNull { element ->
+            val timerBox = element.boundingBox ?: return@mapNotNull null
+            val timerText = element.text.trim().replace(Regex("\\s+"), "")
+            if (countdownRegex.matches(timerText)) {
+                Triple(timerText, timerBox, element)
+            } else {
+                null
             }
+        }
 
-            matchingTimers.singleOrNull()
+        val countdown: String? = activePriceCandidate?.let { candidate ->
+            val priceBox = candidate.box
+            countdownCandidates
+                .mapNotNull { (timerText, timerBox, _) ->
+                    val verticalDistance = abs(
+                        ((priceBox.top + priceBox.bottom) / 2f) -
+                            ((timerBox.top + timerBox.bottom) / 2f)
+                    )
+                    val horizontalDistance = maxOf(
+                        0,
+                        maxOf(priceBox.left - timerBox.right, timerBox.left - priceBox.right)
+                    )
+                    val maxVerticalDistance = maxOf(
+                        24f,
+                        maxOf(
+                            (priceBox.bottom - priceBox.top).toFloat(),
+                            (timerBox.bottom - timerBox.top).toFloat()
+                        ) * 1.5f
+                    )
+                    val maxHorizontalDistance = maxOf(
+                        180,
+                        (priceBox.right - priceBox.left + timerBox.right - timerBox.left) * 2
+                    )
+
+                    if (
+                        verticalDistance <= maxVerticalDistance &&
+                        horizontalDistance <= maxHorizontalDistance
+                    ) {
+                        Triple(
+                            timerText,
+                            verticalDistance.toDouble() + horizontalDistance,
+                            timerBox
+                        )
+                    } else {
+                        null
+                    }
+                }
+                .minByOrNull { it.second }
+                ?.first
         }
 
         var clarity = 0.0
