@@ -22,12 +22,6 @@ object SupportResistanceDetector {
         atr: Double,
     ): SupportResistanceSummary {
 
-        if (candles.isEmpty()) {
-            return SupportResistanceSummary(
-                null, null, null, null, emptyList()
-            )
-        }
-
         val validCandles = candles.filter {
             it.high.isFinite() &&
                 it.low.isFinite() &&
@@ -37,10 +31,8 @@ object SupportResistanceDetector {
                 it.low > 0.0
         }
 
-        if (validCandles.isEmpty()) {
-            return SupportResistanceSummary(
-                null, null, null, null, emptyList()
-            )
+        if (validCandles.size < 5) {
+            return emptySummary()
         }
 
         val safePrice = currentPrice.takeIf {
@@ -49,148 +41,73 @@ object SupportResistanceDetector {
 
         val safeAtr = atr.takeIf {
             it.isFinite() && it > 0.0
-        } ?: abs(safePrice) * 0.0008
+        } ?: 0.0
 
-        val tolerance = (safeAtr * 0.85)
-            .coerceAtLeast(abs(safePrice) * 0.0003)
+        // Clustering tolerance is only used to group nearby real pivots.
+        // It is never used to invent a price level.
+        val tolerance = if (safeAtr > 0.0) {
+            safeAtr * 0.35
+        } else {
+            abs(safePrice) * 0.0001
+        }
 
         val pivots = mutableListOf<PivotPoint>()
 
-        // 1. Detect swing highs and swing lows
-        if (validCandles.size >= 5) {
+        // Confirmed swing requires two candles on each side.
+        for (i in 2 until validCandles.size - 2) {
+            val candle = validCandles[i]
 
-            for (i in 2 until validCandles.size - 2) {
+            val left1 = validCandles[i - 1]
+            val left2 = validCandles[i - 2]
+            val right1 = validCandles[i + 1]
+            val right2 = validCandles[i + 2]
 
-                val candle = validCandles[i]
+            val isSwingHigh =
+                candle.high > left1.high &&
+                    candle.high >= left2.high &&
+                    candle.high > right1.high &&
+                    candle.high >= right2.high
 
-                val isSwingHigh =
-                    candle.high >= validCandles[i - 1].high &&
-                        candle.high >= validCandles[i - 2].high &&
-                        candle.high >= validCandles[i + 1].high &&
-                        candle.high >= validCandles[i + 2].high
+            val isSwingLow =
+                candle.low < left1.low &&
+                    candle.low <= left2.low &&
+                    candle.low < right1.low &&
+                    candle.low <= right2.low
 
-                val isSwingLow =
-                    candle.low <= validCandles[i - 1].low &&
-                        candle.low <= validCandles[i - 2].low &&
-                        candle.low <= validCandles[i + 1].low &&
-                        candle.low <= validCandles[i + 2].low
-
-                if (isSwingHigh) {
-                    pivots.add(
-                        PivotPoint(
-                            price = candle.high,
-                            type = ZoneType.RESISTANCE,
-                            rejectionStrength =
-                                1.0 + candle.upperWickRatio * 2.0
-                        )
+            if (isSwingHigh) {
+                pivots.add(
+                    PivotPoint(
+                        price = candle.high,
+                        type = ZoneType.RESISTANCE,
+                        rejectionStrength =
+                            1.0 + candle.upperWickRatio * 2.0
                     )
-                }
-
-                if (isSwingLow) {
-                    pivots.add(
-                        PivotPoint(
-                            price = candle.low,
-                            type = ZoneType.SUPPORT,
-                            rejectionStrength =
-                                1.0 + candle.lowerWickRatio * 2.0
-                        )
-                    )
-                }
+                )
             }
 
-        } else if (validCandles.size >= 3) {
-
-            for (i in 1 until validCandles.size - 1) {
-
-                val candle = validCandles[i]
-
-                if (
-                    candle.high >= validCandles[i - 1].high &&
-                    candle.high >= validCandles[i + 1].high
-                ) {
-                    pivots.add(
-                        PivotPoint(
-                            candle.high,
-                            ZoneType.RESISTANCE,
-                            1.0 + candle.upperWickRatio
-                        )
+            if (isSwingLow) {
+                pivots.add(
+                    PivotPoint(
+                        price = candle.low,
+                        type = ZoneType.SUPPORT,
+                        rejectionStrength =
+                            1.0 + candle.lowerWickRatio * 2.0
                     )
-                }
-
-                if (
-                    candle.low <= validCandles[i - 1].low &&
-                    candle.low <= validCandles[i + 1].low
-                ) {
-                    pivots.add(
-                        PivotPoint(
-                            candle.low,
-                            ZoneType.SUPPORT,
-                            1.0 + candle.lowerWickRatio
-                        )
-                    )
-                }
+                )
             }
         }
 
-        // 2. Add session extremes
-        val maxCandle = validCandles.maxBy { it.high }
-        val minCandle = validCandles.minBy { it.low }
-
-        val sortedLows = validCandles.map { it.low }.sorted()
-        val sortedHighs = validCandles.map { it.high }.sortedDescending()
-
-        val secondMinLow = sortedLows.getOrElse(1) {
-            minCandle.low
+        if (pivots.isEmpty()) {
+            return emptySummary()
         }
 
-        val secondMaxHigh = sortedHighs.getOrElse(1) {
-            maxCandle.high
-        }
-
-        pivots.add(
-            PivotPoint(
-                maxCandle.high,
-                ZoneType.RESISTANCE,
-                1.5 + maxCandle.upperWickRatio
-            )
-        )
-
-        pivots.add(
-            PivotPoint(
-                secondMaxHigh,
-                ZoneType.RESISTANCE,
-                1.1
-            )
-        )
-
-        pivots.add(
-            PivotPoint(
-                minCandle.low,
-                ZoneType.SUPPORT,
-                1.5 + minCandle.lowerWickRatio
-            )
-        )
-
-        pivots.add(
-            PivotPoint(
-                secondMinLow,
-                ZoneType.SUPPORT,
-                1.1
-            )
-        )
-
-        // 3. Cluster support and resistance separately
+        // Group only actual swing points of the same type.
         val clusters = mutableListOf<MutableList<PivotPoint>>()
 
         for (pivot in pivots.sortedBy { it.price }) {
-
             val matchingCluster = clusters.firstOrNull { cluster ->
-
-                val sameType =
-                    cluster.first().type == pivot.type
-
-                val averagePrice =
-                    cluster.map { it.price }.average()
+                val sameType = cluster.first().type == pivot.type
+                val averagePrice = cluster.map { it.price }.average()
 
                 sameType &&
                     abs(pivot.price - averagePrice) <= tolerance
@@ -203,18 +120,14 @@ object SupportResistanceDetector {
             }
         }
 
-        // 4. Calculate zone strength and actual candle touches
         val scoredZones = clusters.map { cluster ->
-
             val zoneType = cluster.first().type
-
             val zonePrice = cluster.map { it.price }.average()
 
             var touchCount = 0
             var reactionScore = 0.0
 
             for (candle in validCandles) {
-
                 val touched = when (zoneType) {
                     ZoneType.SUPPORT ->
                         abs(candle.low - zonePrice) <= tolerance
@@ -228,7 +141,6 @@ object SupportResistanceDetector {
                 touchCount++
 
                 when (zoneType) {
-
                     ZoneType.SUPPORT -> {
                         val bouncedUp =
                             candle.close >= zonePrice - tolerance * 0.25
@@ -256,125 +168,77 @@ object SupportResistanceDetector {
                 }
             }
 
-            val isStrong =
+            val strong =
                 touchCount >= 2 || reactionScore >= 2.2
 
             PriceZone(
                 price = zonePrice,
                 type = zoneType,
-                strength = if (isStrong) {
+                strength = if (strong) {
                     ZoneStrength.STRONG
                 } else {
                     ZoneStrength.IMMEDIATE
                 },
-                touchCount = touchCount.coerceAtLeast(1),
-                rejectionScore = reactionScore.coerceAtLeast(1.0),
+                touchCount = touchCount,
+                rejectionScore = reactionScore,
             )
         }
 
-        // 5. Separate zones around current market price
-        var supports = scoredZones
+        // Only real swing levels on the correct side of market price.
+        val supports = scoredZones
             .filter {
                 it.type == ZoneType.SUPPORT &&
                     it.price <= safePrice
             }
             .sortedByDescending { it.price }
 
-        var resistances = scoredZones
+        val resistances = scoredZones
             .filter {
                 it.type == ZoneType.RESISTANCE &&
                     it.price >= safePrice
             }
             .sortedBy { it.price }
 
-        // 6. Create safe fallback zones when necessary
-        if (supports.isEmpty()) {
+        val immediateSupport = supports.firstOrNull()
+            ?.copy(strength = ZoneStrength.IMMEDIATE)
 
-            val fallbackPrice = minOf(
-                minCandle.low,
-                safePrice - safeAtr * 1.5
-            )
-
-            supports = listOf(
-                PriceZone(
-                    price = fallbackPrice,
-                    type = ZoneType.SUPPORT,
-                    strength = ZoneStrength.IMMEDIATE,
-                    touchCount = 1,
-                    rejectionScore = 1.0,
-                )
-            )
-        }
-
-        if (resistances.isEmpty()) {
-
-            val fallbackPrice = maxOf(
-                maxCandle.high,
-                safePrice + safeAtr * 1.5
-            )
-
-            resistances = listOf(
-                PriceZone(
-                    price = fallbackPrice,
-                    type = ZoneType.RESISTANCE,
-                    strength = ZoneStrength.IMMEDIATE,
-                    touchCount = 1,
-                    rejectionScore = 1.0,
-                )
-            )
-        }
-
-        // 7. Select immediate and strong support
-        val immediateSupport = supports.first().copy(
-            strength = ZoneStrength.IMMEDIATE
-        )
+        val immediateResistance = resistances.firstOrNull()
+            ?.copy(strength = ZoneStrength.IMMEDIATE)
 
         val strongSupport = supports
             .filter {
                 it.touchCount >= 2 ||
-                    it.rejectionScore >= 1.8
+                    it.rejectionScore >= 2.2
             }
             .maxByOrNull {
                 it.touchCount * 1.5 + it.rejectionScore
             }
             ?.copy(strength = ZoneStrength.STRONG)
-            ?: supports.first().copy(
-                strength = ZoneStrength.STRONG
-            )
-
-        // 8. Select immediate and strong resistance
-        val immediateResistance = resistances.first().copy(
-            strength = ZoneStrength.IMMEDIATE
-        )
 
         val strongResistance = resistances
             .filter {
                 it.touchCount >= 2 ||
-                    it.rejectionScore >= 1.8
+                    it.rejectionScore >= 2.2
             }
             .maxByOrNull {
                 it.touchCount * 1.5 + it.rejectionScore
             }
             ?.copy(strength = ZoneStrength.STRONG)
-            ?: resistances.first().copy(
-                strength = ZoneStrength.STRONG
-            )
-
-        // 9. Return all zones without merging opposite types
-        val allZones = (
-            scoredZones + supports + resistances
-            )
-            .distinctBy {
-                it.type to it.price
-            }
-            .sortedBy { it.price }
 
         return SupportResistanceSummary(
             immediateSupport = immediateSupport,
             strongSupport = strongSupport,
             immediateResistance = immediateResistance,
             strongResistance = strongResistance,
-            allZones = allZones,
+            allZones = scoredZones.sortedBy { it.price },
         )
     }
+
+    private fun emptySummary() = SupportResistanceSummary(
+        immediateSupport = null,
+        strongSupport = null,
+        immediateResistance = null,
+        strongResistance = null,
+        allZones = emptyList(),
+    )
 }
