@@ -45,12 +45,12 @@ enum class SampleScenarioType(
 ) {
     BULLISH_SUPPORT_BOUNCE(
         title = "Bullish Support Bounce",
-        subtitle = "CALL setup: EMA 9/21/50 alignment + RSI + MACD + support rejection",
+        subtitle = "CALL setup: EMA 9/21 + RSI + MACD + support rejection",
         pair = "EUR/USD (OTC)",
     ),
     BEARISH_RESISTANCE_REJECT(
         title = "Bearish Resistance Rejection",
-        subtitle = "PUT setup: EMA 9/21/50 alignment + RSI + MACD + resistance rejection",
+        subtitle = "PUT setup: EMA 9/21 + RSI + MACD + resistance rejection",
         pair = "GBP/JPY (OTC)",
     ),
     CHOPPY_SIDEWAYS_WAIT(
@@ -137,8 +137,6 @@ data class IndicatorSnapshot(
     val macdLine: Double = 0.0,
     val macdSignal: Double = 0.0,
     val macdHistogram: Double = 0.0,
-
-    // Stochastic Oscillator (14, 3, 3)
     val stochasticKSeries: List<Double> = emptyList(),
     val stochasticDSeries: List<Double> = emptyList(),
     val currentStochasticK: Double = 50.0,
@@ -206,7 +204,10 @@ data class SignalAnalysisResult(
     val previewBitmap: Bitmap? = null,
     val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
 
-    // Smart Money Concepts (SMC)
+    // Independent SMC signal engine.
+    val smcSignal: SignalAction = SignalAction.WAIT,
+    val smcConfidencePercent: Int = 0,
+    val smcDecisionSummary: String = "SMC waiting for structure",
     val smcStructure: String = "Not available",
     val smcStructureBreakPrice: Double? = null,
     val smcSwingHighPrice: Double? = null,
@@ -216,24 +217,26 @@ data class SignalAnalysisResult(
     val smcFvgLowerPrice: Double? = null,
     val smcFvgUpperPrice: Double? = null,
     val smcFvgActive: Boolean = false,
-
-    // FVG freshness and mitigation details
     val smcFvgStatus: String = "None",
     val smcFvgMitigationPercent: Double = 0.0,
-
     val smcOrderBlockDirection: String = "None",
     val smcOrderBlockLowerPrice: Double? = null,
     val smcOrderBlockUpperPrice: Double? = null,
     val smcOrderBlockRetested: Boolean = false,
-
-    // Order Block freshness and mitigation details
     val smcOrderBlockStatus: String = "None",
     val smcOrderBlockFresh: Boolean = false,
     val smcOrderBlockMitigated: Boolean = false,
-
     val smcBullishPoints: Int = 0,
     val smcBearishPoints: Int = 0,
     val smcSummary: String = "SMC data not available",
+
+    // Independent reversal detection engine.
+    val reversalSignal: SignalAction = SignalAction.WAIT,
+    val reversalConfidencePercent: Int = 0,
+    val reversalPhase: String = "NO REVERSAL",
+    val reversalEarlyWarning: Boolean = false,
+    val reversalConfirmed: Boolean = false,
+    val reversalSummary: String = "Waiting for reversal conditions",
 )
 
 data class SignalLogEntry(
