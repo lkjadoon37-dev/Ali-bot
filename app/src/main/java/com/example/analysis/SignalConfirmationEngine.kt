@@ -59,11 +59,7 @@ object SignalConfirmationEngine {
         )
 
         val smartMoney = SmartMoneyAnalyzer.analyze(candles)
-
-        // RSI + Stochastic divergence: bonus scoring only.
         val divergence = MomentumDivergenceAnalyzer.analyze(candles)
-
-        // EMA 21/50 trend bias: bonus scoring only.
         val trendBias = TrendBiasAnalyzer.analyze(indicators)
 
         val smcBullConfirmed =
@@ -301,6 +297,29 @@ object SignalConfirmationEngine {
             else -> rawCandidateSignal
         }
 
+        val fvg = smartMoney.fvg
+        val orderBlock = smartMoney.orderBlock
+
+        val fvgStatus = fvg?.status ?: "None"
+        val fvgMitigation = fvg?.mitigationPercent ?: 0.0
+
+        val orderBlockStatus = orderBlock?.status ?: "None"
+        val orderBlockFresh = orderBlock?.isFresh ?: false
+        val orderBlockMitigated = orderBlock?.isMitigated ?: false
+
+        val fvgDetail = if (fvg != null) {
+            "${fvg.direction.name} $fvgStatus " +
+                "(${String.format("%.1f", fvgMitigation)}% mitigated)"
+        } else {
+            "No active FVG"
+        }
+
+        val orderBlockDetail = if (orderBlock != null) {
+            "${orderBlock.direction.name} $orderBlockStatus"
+        } else {
+            "No active Order Block"
+        }
+
         val rejectionZone =
             wickRejection.nearResistanceZone
                 ?: wickRejection.nearSupportZone
@@ -441,8 +460,7 @@ object SignalConfirmationEngine {
                     "${smartMoney.structure} @ ${
                         smartMoney.structureBreakPrice ?: "N/A"
                     } | ${smartMoney.liquiditySweep} | " +
-                        "FVG: ${smartMoney.fvg?.direction?.name ?: "NONE"} | " +
-                        "OB: ${smartMoney.orderBlock?.direction?.name ?: "NONE"}",
+                        "FVG: $fvgDetail | OB: $orderBlockDetail",
                 scoreEarned = maxOf(
                     smartMoney.bullishPoints,
                     smartMoney.bearishPoints,
@@ -525,18 +543,25 @@ object SignalConfirmationEngine {
             smcSwingLowPrice = smartMoney.swingLowPrice,
 
             smcLiquiditySweep = smartMoney.liquiditySweep,
-            smcFvgDirection = smartMoney.fvg?.direction?.name ?: "None",
-            smcFvgLowerPrice = smartMoney.fvg?.lowerPrice,
-            smcFvgUpperPrice = smartMoney.fvg?.upperPrice,
-            smcFvgActive = smartMoney.fvg?.isActive ?: false,
+            smcFvgDirection = fvg?.direction?.name ?: "None",
+            smcFvgLowerPrice = fvg?.lowerPrice,
+            smcFvgUpperPrice = fvg?.upperPrice,
+            smcFvgActive = fvg?.isActive ?: false,
+            smcFvgStatus = fvgStatus,
+            smcFvgMitigationPercent = fvgMitigation,
+
             smcOrderBlockDirection =
-                smartMoney.orderBlock?.direction?.name ?: "None",
+                orderBlock?.direction?.name ?: "None",
             smcOrderBlockLowerPrice =
-                smartMoney.orderBlock?.lowerPrice,
+                orderBlock?.lowerPrice,
             smcOrderBlockUpperPrice =
-                smartMoney.orderBlock?.upperPrice,
+                orderBlock?.upperPrice,
             smcOrderBlockRetested =
-                smartMoney.orderBlock?.isRetested ?: false,
+                orderBlock?.isRetested ?: false,
+            smcOrderBlockStatus = orderBlockStatus,
+            smcOrderBlockFresh = orderBlockFresh,
+            smcOrderBlockMitigated = orderBlockMitigated,
+
             smcBullishPoints = smartMoney.bullishPoints,
             smcBearishPoints = smartMoney.bearishPoints,
             smcSummary = smartMoney.summary,
