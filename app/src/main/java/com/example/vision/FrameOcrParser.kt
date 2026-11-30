@@ -398,10 +398,6 @@ class FrameOcrParser {
                         ((priceBox.top + priceBox.bottom) / 2f) -
                             ((timerBox.top + timerBox.bottom) / 2f)
                     )
-                    val horizontalDistance = maxOf(
-                        0,
-                        maxOf(priceBox.left - timerBox.right, timerBox.left - priceBox.right)
-                    )
                     val maxVerticalDistance = maxOf(
                         24f,
                         maxOf(
@@ -409,18 +405,13 @@ class FrameOcrParser {
                             (timerBox.bottom - timerBox.top).toFloat()
                         ) * 1.5f
                     )
-                    val maxHorizontalDistance = maxOf(
-                        180,
-                        (priceBox.right - priceBox.left + timerBox.right - timerBox.left) * 2
-                    )
 
                     if (
-                        verticalDistance <= maxVerticalDistance &&
-                        horizontalDistance <= maxHorizontalDistance
+                        verticalDistance <= maxVerticalDistance
                     ) {
                         Triple(
                             timerText,
-                            verticalDistance.toDouble() + horizontalDistance,
+                            verticalDistance.toDouble(),
                             timerBox
                         )
                     } else {
