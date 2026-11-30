@@ -343,7 +343,7 @@ private fun TerminalTopBar(
         color = MaterialTheme.colorScheme.onSurface,
       )
       Text(
-        text = "M1 Screen OCR • EMA 9/21 • BB • S/R Engine",
+        text = "M1 Screen OCR • EMA 9/21 • RSI • MACD • S/R Engine",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
