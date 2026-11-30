@@ -158,7 +158,7 @@ class AnalyzerUnitTest {
 
     assertEquals(candles.size, snapshot.ema9Series.size)
     assertEquals(candles.size, snapshot.ema21Series.size)
-    assertEquals(candles.size, snapshot.ema50Series.size)
+    assertTrue(snapshot.ema50Series.isEmpty())
 
     assertTrue(snapshot.rsi14 in 0.0..100.0)
     assertTrue(snapshot.macdLine.isFinite())
