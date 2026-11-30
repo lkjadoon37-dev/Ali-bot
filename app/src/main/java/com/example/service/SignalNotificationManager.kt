@@ -134,9 +134,9 @@ class SignalNotificationManager(private val context: Context) {
       return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
     }
 
-    val effectiveThreshold = minOf(result.thresholdPercent, 65)
+    val effectiveThreshold = result.thresholdPercent
     val isActionableSignal =
-      result.signal != SignalAction.WAIT && result.confidencePercent >= effectiveThreshold
+      result.signal != SignalAction.WAIT && result.confidencePercent > effectiveThreshold
 
     if (!isActionableSignal) {
       return NotificationDispatchResult(notificationSent = false, suppressedByCooldown = false)
