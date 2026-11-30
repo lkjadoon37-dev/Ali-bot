@@ -198,8 +198,16 @@ data class SignalAnalysisResult(
   val previewBitmap: Bitmap? = null,
   val buyerSellerPower: BuyerSellerPower = BuyerSellerPower(),
 
-  // Smart Money Concepts (SMC) - default values keep old constructors compatible.
+  // Smart Money Concepts (SMC)
   val smcStructure: String = "Not available",
+
+  // Exact price of the confirmed broken swing level.
+  val smcStructureBreakPrice: Double? = null,
+
+  // Latest identified swing levels from actual candle highs and lows.
+  val smcSwingHighPrice: Double? = null,
+  val smcSwingLowPrice: Double? = null,
+
   val smcLiquiditySweep: String = "None",
   val smcFvgDirection: String = "None",
   val smcFvgLowerPrice: Double? = null,
