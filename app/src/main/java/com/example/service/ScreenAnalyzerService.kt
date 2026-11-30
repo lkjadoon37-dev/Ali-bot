@@ -100,6 +100,12 @@ class ScreenAnalyzerService : Service() {
     private var frameCount = 0
 
     @Volatile
+    private var lastUsageQueryTimeMs = 0L
+
+    @Volatile
+    private var lastKnownForegroundPackage: String? = null
+
+    @Volatile
     private var captureCallbackCount = 0
 
     private var lastProcessTimeMs = 0L
@@ -278,13 +284,15 @@ class ScreenAnalyzerService : Service() {
 
         return try {
             val now = System.currentTimeMillis()
-            val events = usageStatsManager.queryEvents(
-                now - 24L * 60L * 60L * 1000L,
-                now
-            )
+            val queryStart = if (lastUsageQueryTimeMs == 0L) {
+                now - 24L * 60L * 60L * 1000L
+            } else {
+                maxOf(now - 10_000L, lastUsageQueryTimeMs - 1_000L)
+            }
+            val events = usageStatsManager.queryEvents(queryStart, now)
 
             val event = UsageEvents.Event()
-            var currentPackage: String? = null
+            var currentPackage = lastKnownForegroundPackage
 
             while (events.hasNextEvent()) {
                 events.getNextEvent(event)
@@ -319,9 +327,12 @@ class ScreenAnalyzerService : Service() {
                 }
             }
 
+            lastUsageQueryTimeMs = now
+            lastKnownForegroundPackage = currentPackage
             currentPackage
         } catch (_: Exception) {
-            null
+            lastUsageQueryTimeMs = System.currentTimeMillis()
+            lastKnownForegroundPackage
         }
     }
 
@@ -965,6 +976,8 @@ class ScreenAnalyzerService : Service() {
     private fun stopCaptureResources() {
         isScanning = false
         stopForegroundAppMonitor()
+        lastUsageQueryTimeMs = 0L
+        lastKnownForegroundPackage = null
 
         try {
             imageReader?.setOnImageAvailableListener(null, null)
