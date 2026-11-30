@@ -60,10 +60,33 @@ class SignalEngine {
         val smc = SmartMoneySignalEngine.analyze(candles)
         val reversal = ReversalSignalEngine.analyze(candles)
 
+        // Live engines share the same minimum data-quality gate, but retain
+        // their own independent scores and analysis outputs.
+        val unreliableLiveInput =
+            mode != AnalyzerMode.SAMPLE_SCENARIO &&
+                (
+                    mode == AnalyzerMode.OCR_FALLBACK ||
+                        candles.size < 25 ||
+                        priceIsNormalizedFallback
+                    )
+
+        val smcSignal = if (unreliableLiveInput) SignalAction.WAIT else smc.signal
+        val smcSummary = if (unreliableLiveInput) {
+            "SMC WAIT: Need at least 25 reliable closed screen candles."
+        } else {
+            smc.decisionSummary
+        }
+        val reversalSignal = if (unreliableLiveInput) SignalAction.WAIT else reversal.signal
+        val reversalSummary = if (unreliableLiveInput) {
+            "Reversal WAIT: Need at least 25 reliable closed screen candles."
+        } else {
+            reversal.summary
+        }
+
         return indicatorResult.copy(
-            smcSignal = smc.signal,
+            smcSignal = smcSignal,
             smcConfidencePercent = smc.confidencePercent,
-            smcDecisionSummary = smc.decisionSummary,
+            smcDecisionSummary = smcSummary,
             smcStructure = smc.structure,
             smcStructureBreakPrice = smc.structureBreakPrice,
             smcSwingHighPrice = smc.swingHighPrice,
@@ -86,12 +109,12 @@ class SignalEngine {
             smcBearishPoints = smc.bearishPoints,
             smcSummary = smc.summary,
 
-            reversalSignal = reversal.signal,
+            reversalSignal = reversalSignal,
             reversalConfidencePercent = reversal.confidencePercent,
             reversalPhase = reversal.phase,
             reversalEarlyWarning = reversal.earlyWarning,
             reversalConfirmed = reversal.confirmed,
-            reversalSummary = reversal.summary,
+            reversalSummary = reversalSummary,
         )
     }
 }
