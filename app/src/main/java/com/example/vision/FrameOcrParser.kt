@@ -238,36 +238,38 @@ class FrameOcrParser {
             ).containsMatchIn(cleanLastPair)
         }
 
+        // Accept common OCR variants only in the upper chart toolbar.
+        // This prevents axis labels and expiry times being mistaken for timeframe.
         val timeframeRegex = Regex(
-            """\b(M1|1\s*M(?:IN)?|S5|5\s*S|15\s*S|30\s*S|M5|5\s*M)\b""",
+            """(?<![A-Z0-9])(M\\s*[1I|l]|1\\s*M(?:IN)?|S\\s*5|5\\s*S|15\\s*S|30\\s*S|M\\s*5|5\\s*M)(?![A-Z0-9])""",
             RegexOption.IGNORE_CASE
         )
 
-        // M1 صرف اسی وقت ہوگا جب OCR اسے واقعی پہچانے۔
         var timeframe = "UNKNOWN"
         var timeframeDetected = false
 
         for (element in elements) {
-            if (!timeframeDetected) {
-                val match = timeframeRegex.find(element.text)
+            val box = element.boundingBox
+            if (box != null && box.top > safeHeight * 0.45f) continue
 
-                if (match != null) {
-                    val value = match.value
-                        .uppercase()
-                        .replace(" ", "")
+            val match = timeframeRegex.find(element.text) ?: continue
+            val value = match.value
+                .uppercase()
+                .replace(Regex("\\s+"), "")
+                .replace("I", "1")
+                .replace("|", "1")
+                .replace("L", "1")
 
-                    timeframe = when (value) {
-                        "1M", "1MIN" -> "M1"
-                        "5M" -> "M5"
-                        "5S" -> "S5"
-                        "15S" -> "15S"
-                        "30S" -> "30S"
-                        else -> value
-                    }
-
-                    timeframeDetected = true
-                }
+            timeframe = when (value) {
+                "M1", "1M", "1MIN" -> "M1"
+                "M5", "5M" -> "M5"
+                "S5", "5S" -> "S5"
+                "15S" -> "15S"
+                "30S" -> "30S"
+                else -> value
             }
+            timeframeDetected = true
+            break
         }
 
         val priceRegex = Regex(
@@ -292,11 +294,11 @@ class FrameOcrParser {
                 }
 
                 val isRightPriceAxis =
-                    box.centerX() >= safeWidth * 0.75f
+                    ((box.left + box.right) / 2) >= safeWidth * 0.75f
 
                 val isChartArea =
-                    box.centerY() >= safeHeight * 0.08f &&
-                    box.centerY() <= safeHeight * 0.85f
+                    ((box.top + box.bottom) / 2) >= safeHeight * 0.08f &&
+                    ((box.top + box.bottom) / 2) <= safeHeight * 0.85f
 
                 if (isRightPriceAxis && isChartArea) {
                     candidatePrices.add(
@@ -305,7 +307,7 @@ class FrameOcrParser {
 
                     rawScalePoints.add(
                         PriceScalePoint(
-                            yPixel = box.centerY().toFloat(),
+                            yPixel = ((box.top + box.bottom) / 2).toFloat(),
                             price = value
                         )
                     )
@@ -316,8 +318,8 @@ class FrameOcrParser {
         val uniqueCandidates = candidatePrices.distinctBy {
             Triple(
                 it.price,
-                it.box.centerX(),
-                it.box.centerY()
+                it.((box.left + box.right) / 2),
+                it.((box.top + box.bottom) / 2)
             )
         }
 
@@ -396,13 +398,13 @@ class FrameOcrParser {
                 val verticalTolerance = maxOf(
                     12,
                     maxOf(
-                        priceBox.height(),
-                        timerBox.height()
+                        (priceBox.bottom - priceBox.top),
+                        (timerBox.bottom - timerBox.top)
                     )
                 )
 
                 val verticalDistance = abs(
-                    priceBox.centerY() - timerBox.centerY()
+                    ((priceBox.top + priceBox.bottom) / 2) - ((timerBox.top + timerBox.bottom) / 2)
                 )
 
                 val horizontalGap = when {
@@ -417,7 +419,7 @@ class FrameOcrParser {
 
                 val maxHorizontalGap = maxOf(
                     120,
-                    priceBox.height() * 4
+                    (priceBox.bottom - priceBox.top) * 4
                 )
 
                 if (
