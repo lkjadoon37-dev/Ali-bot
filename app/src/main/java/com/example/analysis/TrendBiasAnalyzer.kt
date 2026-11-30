@@ -13,7 +13,17 @@ data class TrendBiasResult(
 
 object TrendBiasAnalyzer {
 
+    private const val MIN_CANDLES_FOR_EMA50 = 50
+
     fun analyze(indicators: IndicatorSnapshot): TrendBiasResult {
+
+        // EMA 50 confirmation is not reliable before 50 candles.
+        if (indicators.ema50Series.size < MIN_CANDLES_FOR_EMA50) {
+            return TrendBiasResult(
+                summary = "EMA 21/50 bias waiting for 50 candles"
+            )
+        }
+
         val ema21 = indicators.currentEma21
         val previousEma21 = indicators.previousEma21
         val ema50 = indicators.currentEma50
