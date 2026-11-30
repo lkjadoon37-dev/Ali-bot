@@ -253,6 +253,7 @@ class ScreenAnalyzerService : Service() {
         mainHandler.removeCallbacks(foregroundAppMonitor)
     }
 
+    @Suppress("DEPRECATION")
     private fun hasUsageAccess(): Boolean {
         return try {
             val appOps = getSystemService(Context.APP_OPS_SERVICE)
