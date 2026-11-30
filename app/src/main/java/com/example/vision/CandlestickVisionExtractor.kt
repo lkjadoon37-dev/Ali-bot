@@ -21,7 +21,6 @@ class CandlestickVisionExtractor {
         val x: Int,
         val bullYs: List<Int>,
         val bearYs: List<Int>,
-        val volHeightPx: Int
     )
 
     private data class PriceMapper(
@@ -55,15 +54,11 @@ class CandlestickVisionExtractor {
             return noReliableCandles()
         }
 
-        // Chart region
         val leftX = (width * 0.04f).toInt().coerceIn(0, width - 1)
         val rightX = (width * 0.80f).toInt().coerceIn(leftX + 10, width)
 
         val topY = (height * 0.14f).toInt().coerceIn(0, height - 1)
         val bottomY = (height * 0.78f).toInt().coerceIn(topY + 20, height)
-
-        val volTopY = (height * 0.79f).toInt().coerceIn(bottomY, height)
-        val volBottomY = (height * 0.89f).toInt().coerceIn(volTopY, height)
 
         val chartHeight = bottomY - topY
 
@@ -71,8 +66,6 @@ class CandlestickVisionExtractor {
             return noReliableCandles()
         }
 
-        // A real price mapper is mandatory.
-        // Never manufacture prices from an old or guessed anchor.
         val mapper = buildPriceMapper(
             scalePoints = scalePoints,
             topY = topY.toFloat(),
@@ -117,35 +110,12 @@ class CandlestickVisionExtractor {
                 }
             }
 
-            var volumePixels = 0
-
-            if (volBottomY > volTopY) {
-                for (vy in volTopY until volBottomY) {
-
-                    val pixel = bitmap.getPixel(x, vy)
-
-                    val r = Color.red(pixel)
-                    val g = Color.green(pixel)
-
-                    val greenVolume =
-                        g > 90 && g - r >= 25
-
-                    val redVolume =
-                        r > 90 && r - g >= 25
-
-                    if (greenVolume || redVolume) {
-                        volumePixels++
-                    }
-                }
-            }
-
             if (bullYs.size + bearYs.size >= 2) {
                 columns.add(
                     ColumnSample(
                         x = x,
                         bullYs = bullYs,
-                        bearYs = bearYs,
-                        volHeightPx = volumePixels
+                        bearYs = bearYs
                     )
                 )
             }
@@ -155,7 +125,6 @@ class CandlestickVisionExtractor {
             return noReliableCandles()
         }
 
-        // Group adjacent colored columns.
         val clusters = mutableListOf<MutableList<ColumnSample>>()
         val maxGap = 2
 
@@ -210,7 +179,6 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            // Find dense horizontal candle body.
             val yCounts = activeYs.groupingBy { it }.eachCount()
 
             val bodyThreshold = max(
@@ -233,7 +201,6 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            // Convert screen coordinates using real scale labels.
             val highPrice = mapper.yToPrice(yHigh.toFloat())
             val lowPrice = mapper.yToPrice(yLow.toFloat())
             val bodyTopPrice = mapper.yToPrice(bodyTop.toFloat())
@@ -270,26 +237,13 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            val averageVolume =
-                cluster.map { it.volHeightPx }.average()
-
-            // Volume is only a pixel-based estimate.
-            // Do not invent volume from price movement.
-            val estimatedVolume =
-                if (averageVolume.isFinite() && averageVolume > 0.0) {
-                    averageVolume
-                } else {
-                    1.0
-                }
-
             candles.add(
                 Candle(
                     index = candles.size,
                     open = openPrice,
                     high = high,
                     low = low,
-                    close = closePrice,
-                    volume = estimatedVolume
+                    close = closePrice
                 )
             )
         }
@@ -321,7 +275,6 @@ class CandlestickVisionExtractor {
             .sortedBy { it.yPixel }
             .distinctBy { it.yPixel.toInt() }
 
-        // At least two separate real price labels are required.
         if (validPoints.size < 2) {
             return null
         }
@@ -366,7 +319,6 @@ class CandlestickVisionExtractor {
         val intercept =
             (sumP - slope * sumY) / n
 
-        // On a normal price axis, lower screen Y means higher price.
         if (
             !slope.isFinite() ||
             !intercept.isFinite() ||
