@@ -7,6 +7,7 @@ import com.example.model.AnalyzerMode
 import com.example.model.Candle
 import com.example.model.OcrFrameReading
 import com.example.model.SampleScenarioType
+import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
 
 class FrameAnalysisPipeline(
@@ -171,8 +172,8 @@ class FrameAnalysisPipeline(
 
             isLiveMode -> {
 
-                // آخری کینڈل ابھی بن رہی ہوتی ہے، اسے شامل نہیں کرنا۔
-                // کم از کم 26 ملیں تو آخری نکال کر 25 مکمل کینڈلز استعمال ہوں گی۔
+                // آخری بنتی ہوئی کینڈل کو خارج رکھیں۔
+                // 26 کینڈلز ملنے پر 25 مکمل کینڈلز استعمال ہوں گی۔
                 if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
                     candlesToAnalyze = extractedCandles.dropLast(1)
                 } else {
@@ -259,7 +260,30 @@ class FrameAnalysisPipeline(
             result.currentPrice
         }
 
-        return result.copy(
+        // لائیو اور کیپچرڈ چارٹ میں صرف M1 کی اجازت ہے۔
+        // M5، S5 یا دوسرے ٹائم فریم پر CALL/PUT نہیں دینا۔
+        val isWrongLiveTimeframe =
+            isLiveMode &&
+                !effectiveOcr.timeframeLabel
+                    .trim()
+                    .equals("M1", ignoreCase = true)
+
+        val finalResult = if (isWrongLiveTimeframe) {
+            result.copy(
+                signal = SignalAction.WAIT,
+                confidencePercent = minOf(
+                    result.confidencePercent,
+                    60
+                ),
+                decisionSummary =
+                    "WAIT: M1 chart required. Detected timeframe: " +
+                        effectiveOcr.timeframeLabel
+            )
+        } else {
+            result
+        }
+
+        return finalResult.copy(
             currentPrice = cleanedPrice,
             previewBitmap = bitmap
         )
