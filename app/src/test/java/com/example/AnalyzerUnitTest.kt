@@ -3,6 +3,7 @@ package com.example
 
 import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
+import com.example.analysis.SignalEngine
 import com.example.analysis.SupportResistanceDetector
 import com.example.analysis.TechnicalIndicatorEngine
 import com.example.model.AnalyzerMode
@@ -148,7 +149,7 @@ class AnalyzerUnitTest {
   }
 
   @Test
-  fun `technical indicator engine computes valid EMA9 EMA21 Bollinger Bands and SR zones`() {
+  fun `technical indicator engine computes EMA RSI MACD and SR zones`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     )
@@ -157,10 +158,12 @@ class AnalyzerUnitTest {
 
     assertEquals(candles.size, snapshot.ema9Series.size)
     assertEquals(candles.size, snapshot.ema21Series.size)
-    assertEquals(candles.size, snapshot.bbMiddleSeries.size)
-    assertTrue(snapshot.bollinger.upper > snapshot.bollinger.middle)
-    assertTrue(snapshot.bollinger.middle > snapshot.bollinger.lower)
-    assertTrue(snapshot.volumeRatio > 1.15)
+    assertEquals(candles.size, snapshot.ema50Series.size)
+
+    assertTrue(snapshot.rsi14 in 0.0..100.0)
+    assertTrue(snapshot.macdLine.isFinite())
+    assertTrue(snapshot.macdSignal.isFinite())
+    assertTrue(snapshot.macdHistogram.isFinite())
 
     val sr = SupportResistanceDetector.detectZones(
       candles,
@@ -175,14 +178,10 @@ class AnalyzerUnitTest {
     return listOf(
       OcrTextElement("EUR/USD (OTC)", null),
       OcrTextElement("M1", null),
-
-      // Active candle countdown beside current price badge
       OcrTextElement(
         "00:41",
         Rect(820, 300, 870, 330)
       ),
-
-      // Active current price badge
       OcrTextElement(
         "1.08500",
         Rect(900, 300, 980, 330)
@@ -215,32 +214,22 @@ class AnalyzerUnitTest {
     val elements = listOf(
       OcrTextElement("EUR/USD (OTC)", null),
       OcrTextElement("M1", null),
-
-      // Top-left live clock - must be ignored
       OcrTextElement(
         "20:08:27 UTC+4",
         Rect(10, 20, 180, 48)
       ),
-
-      // Bottom chart axis labels - must be ignored
       OcrTextElement("19:52", Rect(100, 675, 150, 700)),
       OcrTextElement("20:00", Rect(300, 675, 350, 700)),
       OcrTextElement("20:08", Rect(500, 675, 550, 700)),
       OcrTextElement("20:16", Rect(700, 675, 750, 700)),
-
-      // Trade expiry - must be ignored
       OcrTextElement(
         "20:10",
         Rect(20, 590, 100, 620)
       ),
-
-      // End-of-trade marker - must be ignored
       OcrTextElement(
         "01:32",
         Rect(500, 100, 560, 130)
       ),
-
-      // Current price badge, but no active timer beside it
       OcrTextElement(
         "1.08500",
         Rect(900, 300, 980, 330)
@@ -370,8 +359,8 @@ class AnalyzerUnitTest {
   }
 
   @Test
-  fun `signal engine calculates EMA 9_21 Bollinger Bands and Support_Resistance levels`() {
-    val engine = com.example.analysis.SignalEngine()
+  fun `signal engine calculates EMA 9 21 and Support Resistance levels`() {
+    val engine = SignalEngine()
 
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
@@ -385,11 +374,8 @@ class AnalyzerUnitTest {
     assertEquals(candles.size, emaPair.ema21.size)
     assertTrue(emaPair.ema9.last() > emaPair.ema21.last())
 
-    val bb = engine.calculateBollingerBands(closes)
-
-    assertEquals(candles.size, bb.upper.size)
-    assertTrue(bb.latest.upper > bb.latest.middle)
-    assertTrue(bb.latest.middle > bb.latest.lower)
+    val ema50 = engine.calculateEma(closes, 50)
+    assertEquals(candles.size, ema50.size)
 
     val sr = engine.calculateSupportResistance(
       candles,
