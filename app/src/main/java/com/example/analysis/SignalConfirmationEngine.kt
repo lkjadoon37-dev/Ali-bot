@@ -1,4 +1,3 @@
-
 package com.example.analysis
 
 import com.example.model.AnalyzerMode
@@ -155,6 +154,44 @@ object SignalConfirmationEngine {
         val macdScoreBull = if (macdBull) 10 else 0
         val macdScoreBear = if (macdBear) 10 else 0
 
+        // Stochastic 14/3/3 confirmation.
+        val stochasticK = indicators.currentStochasticK
+        val stochasticD = indicators.currentStochasticD
+        val previousStochasticK = indicators.previousStochasticK
+        val previousStochasticD = indicators.previousStochasticD
+
+        val stochasticBull =
+            stochasticK > stochasticD &&
+                stochasticK > previousStochasticK &&
+                stochasticK < 80.0
+
+        val stochasticBear =
+            stochasticK < stochasticD &&
+                stochasticK < previousStochasticK &&
+                stochasticK > 20.0
+
+        val freshStochasticBullCross =
+            previousStochasticK <= previousStochasticD &&
+                stochasticK > stochasticD &&
+                stochasticK < 80.0
+
+        val freshStochasticBearCross =
+            previousStochasticK >= previousStochasticD &&
+                stochasticK < stochasticD &&
+                stochasticK > 20.0
+
+        val stochasticScoreBull = when {
+            freshStochasticBullCross -> 8
+            stochasticBull -> 5
+            else -> 0
+        }
+
+        val stochasticScoreBear = when {
+            freshStochasticBearCross -> 8
+            stochasticBear -> 5
+            else -> 0
+        }
+
         val srScoreBull = when {
             wickRejection.hasBullishLowerWick &&
                 wickRejection.nearSupportZone != null -> 20
@@ -221,6 +258,7 @@ object SignalConfirmationEngine {
                 emaScoreBull +
                 rsiScoreBull +
                 macdScoreBull +
+                stochasticScoreBull +
                 srScoreBull +
                 patternScoreBull +
                 divergenceScoreBull +
@@ -233,6 +271,7 @@ object SignalConfirmationEngine {
                 emaScoreBear +
                 rsiScoreBear +
                 macdScoreBear +
+                stochasticScoreBear +
                 srScoreBear +
                 patternScoreBear +
                 divergenceScoreBear +
@@ -282,7 +321,8 @@ object SignalConfirmationEngine {
                 (if (srScoreBull >= 12) 1 else 0) +
                 (if (patternScoreBull >= 10) 1 else 0) +
                 (if (smcScoreBull > smcScoreBear) 1 else 0) +
-                (if (macdBull || rsiBull) 1 else 0)
+                (if (macdBull || rsiBull) 1 else 0) +
+                (if (stochasticBull) 1 else 0)
 
         val bearStructureSupport =
             (if (trendBearish) 1 else 0) +
@@ -290,7 +330,8 @@ object SignalConfirmationEngine {
                 (if (srScoreBear >= 12) 1 else 0) +
                 (if (patternScoreBear >= 10) 1 else 0) +
                 (if (smcScoreBear > smcScoreBull) 1 else 0) +
-                (if (macdBear || rsiBear) 1 else 0)
+                (if (macdBear || rsiBear) 1 else 0) +
+                (if (stochasticBear) 1 else 0)
 
         val rawCandidateSignal = when {
             !countdownAllowsEntry ->
@@ -403,15 +444,11 @@ object SignalConfirmationEngine {
                     indicators.currentStochasticK,
                     indicators.currentStochasticD
                 ),
-                scoreEarned = 0,
-                maxScore = 0,
-                passed = false,
-                bullishAligned =
-                    indicators.currentStochasticK >
-                        indicators.currentStochasticD,
-                bearishAligned =
-                    indicators.currentStochasticK <
-                        indicators.currentStochasticD,
+                scoreEarned = if (isBullCandidate) stochasticScoreBull else stochasticScoreBear,
+                maxScore = 8,
+                passed = if (isBullCandidate) stochasticBull else stochasticBear,
+                bullishAligned = stochasticBull,
+                bearishAligned = stochasticBear,
             ),
             CriterionEvaluation(
                 name = "RSI / Stochastic Divergence",
