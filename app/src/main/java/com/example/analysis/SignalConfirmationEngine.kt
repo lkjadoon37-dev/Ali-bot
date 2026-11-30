@@ -494,7 +494,7 @@ object SignalConfirmationEngine {
                     "WAIT ($cappedConfidence%): OCR clarity too low"
 
                 !countdownAllowsEntry ->
-                    "WAIT ($cappedConfidence%): Entry window closing; wait for next M1 candle"
+                    "WAIT ($cappedConfidence%): M1 countdown unavailable or entry window closing"
 
                 isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
@@ -561,7 +561,7 @@ object SignalConfirmationEngine {
     }
 
     private fun countdownAllowsEntry(countdown: String?): Boolean {
-        if (countdown.isNullOrBlank()) return true
+        if (countdown.isNullOrBlank()) return false
 
         val parts = countdown.trim().split(':')
         if (parts.size != 2) return false
