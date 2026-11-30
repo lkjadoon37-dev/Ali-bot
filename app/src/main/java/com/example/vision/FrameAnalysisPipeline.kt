@@ -179,11 +179,13 @@ class FrameAnalysisPipeline(
 
             isLiveMode -> {
 
-                if (extractedCandles.size >= MIN_LIVE_CANDLES) {
-                    candlesToAnalyze = extractedCandles
+                // The rightmost screen candle is still forming.
+                // Analyze only fully completed candles.
+                if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
+                    candlesToAnalyze = extractedCandles.dropLast(1)
                 } else {
                     insufficientData = true
-                    candlesToAnalyze = extractedCandles
+                    candlesToAnalyze = emptyList()
                 }
             }
 
@@ -252,7 +254,7 @@ class FrameAnalysisPipeline(
             }
 
         // STEP 7: Calculate signal.
-        // Any missing price or insufficient live candles forces WAIT.
+        // Missing price or insufficient live candles forces WAIT.
         val result = signalEngine.evaluateFrame(
             candles = evaluationCandles,
             ocrReading = effectiveOcr,
