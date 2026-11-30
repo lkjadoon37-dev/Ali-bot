@@ -82,14 +82,12 @@ object SignalConfirmationEngine {
                         mode != AnalyzerMode.SAMPLE_SCENARIO
                     )
 
-        // 1. TREND STRUCTURE
         val trendBullish = trend == TrendDirection.BULLISH
         val trendBearish = trend == TrendDirection.BEARISH
 
         val trendScoreBull = if (trendBullish) 15 else 0
         val trendScoreBear = if (trendBearish) 15 else 0
 
-        // 2. EMA 9 / EMA 21
         val freshBullCross =
             indicators.previousEma9 <= indicators.previousEma21 &&
                 indicators.currentEma9 > indicators.currentEma21
@@ -124,14 +122,10 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 3. RSI 14
         val rsi = indicators.rsi14
 
-        val rsiBull =
-            rsi >= 50.0 && rsi <= 70.0
-
-        val rsiBear =
-            rsi >= 30.0 && rsi < 50.0
+        val rsiBull = rsi >= 50.0 && rsi <= 70.0
+        val rsiBear = rsi >= 30.0 && rsi < 50.0
 
         val rsiScoreBull = when {
             rsi in 55.0..65.0 -> 10
@@ -145,7 +139,6 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 4. MACD 12 / 26 / 9
         val macdBull =
             indicators.macdLine > indicators.macdSignal &&
                 indicators.macdHistogram > 0.0
@@ -157,7 +150,6 @@ object SignalConfirmationEngine {
         val macdScoreBull = if (macdBull) 10 else 0
         val macdScoreBear = if (macdBear) 10 else 0
 
-        // 5. SUPPORT / RESISTANCE AND WICK REJECTION
         val srScoreBull = when {
             wickRejection.hasBullishLowerWick &&
                 wickRejection.nearSupportZone != null -> 20
@@ -180,7 +172,6 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 6. CANDLESTICK PATTERN
         val patternScoreBull = when (pattern) {
             CandlestickPattern.HAMMER,
             CandlestickPattern.BULLISH_ENGULFING -> 12
@@ -205,7 +196,6 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 7. OCR CLARITY
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0)
                 .toInt()
@@ -215,7 +205,6 @@ object SignalConfirmationEngine {
             ocrReading.ocrClarityScore >= 0.55 &&
                 !ocrReading.usedFallback
 
-        // TOTAL SCORE - EMA 50 REMOVED
         val bullTotalRaw =
             trendScoreBull +
                 emaScoreBull +
@@ -267,9 +256,6 @@ object SignalConfirmationEngine {
             else -> dominantRaw.coerceIn(0, 100)
         }
 
-        // NO 32-59 SECOND TIME WINDOW GATE.
-
-        // CALL / PUT CONFIRMATION - NO EMA 50 FILTER
         val rawCandidateSignal = when {
             cappedConfidence < THRESHOLD_PERCENT ->
                 SignalAction.WAIT
@@ -293,7 +279,6 @@ object SignalConfirmationEngine {
             else -> SignalAction.WAIT
         }
 
-        // FINAL SAFETY GATE
         val finalSignal = when {
             unreliableData -> SignalAction.WAIT
             !ocrClear -> SignalAction.WAIT
@@ -390,7 +375,9 @@ object SignalConfirmationEngine {
             CriterionEvaluation(
                 name = "SMC: BOS / CHoCH / Sweep / FVG / Order Block",
                 detail =
-                    "${smartMoney.structure} | ${smartMoney.liquiditySweep} | " +
+                    "${smartMoney.structure} @ ${
+                        smartMoney.structureBreakPrice ?: "N/A"
+                    } | ${smartMoney.liquiditySweep} | " +
                         "FVG: ${smartMoney.fvg?.direction?.name ?: "NONE"} | " +
                         "OB: ${smartMoney.orderBlock?.direction?.name ?: "NONE"}",
                 scoreEarned = maxOf(
@@ -469,8 +456,11 @@ object SignalConfirmationEngine {
             decisionSummary = summaryText,
             ocrClarityScore = ocrReading.ocrClarityScore,
 
-            // SMC fields for HUD display
             smcStructure = smartMoney.structure,
+            smcStructureBreakPrice = smartMoney.structureBreakPrice,
+            smcSwingHighPrice = smartMoney.swingHighPrice,
+            smcSwingLowPrice = smartMoney.swingLowPrice,
+
             smcLiquiditySweep = smartMoney.liquiditySweep,
             smcFvgDirection = smartMoney.fvg?.direction?.name ?: "None",
             smcFvgLowerPrice = smartMoney.fvg?.lowerPrice,
