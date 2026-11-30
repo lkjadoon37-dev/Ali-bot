@@ -63,6 +63,9 @@ object SignalConfirmationEngine {
         // RSI + Stochastic divergence: bonus scoring only.
         val divergence = MomentumDivergenceAnalyzer.analyze(candles)
 
+        // EMA 21/50 trend bias: bonus scoring only.
+        val trendBias = TrendBiasAnalyzer.analyze(indicators)
+
         val smcBullConfirmed =
             smartMoney.bullishPoints >= 2 &&
                 smartMoney.bullishPoints > smartMoney.bearishPoints
@@ -202,6 +205,9 @@ object SignalConfirmationEngine {
         val divergenceScoreBull = divergence.bullishScore
         val divergenceScoreBear = divergence.bearishScore
 
+        val trendBiasScoreBull = trendBias.bullishScore
+        val trendBiasScoreBear = trendBias.bearishScore
+
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0)
                 .toInt()
@@ -219,6 +225,7 @@ object SignalConfirmationEngine {
                 srScoreBull +
                 patternScoreBull +
                 divergenceScoreBull +
+                trendBiasScoreBull +
                 ocrPoints
 
         val bearTotalRaw =
@@ -229,6 +236,7 @@ object SignalConfirmationEngine {
                 srScoreBear +
                 patternScoreBear +
                 divergenceScoreBear +
+                trendBiasScoreBear +
                 ocrPoints
 
         val isBullCandidate = bullTotalRaw >= bearTotalRaw
@@ -328,6 +336,23 @@ object SignalConfirmationEngine {
                 passed = if (isBullCandidate) emaBullAligned else emaBearAligned,
                 bullishAligned = emaBullAligned,
                 bearishAligned = emaBearAligned,
+            ),
+            CriterionEvaluation(
+                name = "EMA 21 / EMA 50 Trend Bias",
+                detail = trendBias.summary,
+                scoreEarned = if (isBullCandidate) {
+                    trendBiasScoreBull
+                } else {
+                    trendBiasScoreBear
+                },
+                maxScore = 5,
+                passed = if (isBullCandidate) {
+                    trendBias.bullish
+                } else {
+                    trendBias.bearish
+                },
+                bullishAligned = trendBias.bullish,
+                bearishAligned = trendBias.bearish,
             ),
             CriterionEvaluation(
                 name = "RSI 14",
@@ -431,10 +456,10 @@ object SignalConfirmationEngine {
 
         val summaryText = when (finalSignal) {
             SignalAction.CALL ->
-                "CALL confirmed at $cappedConfidence%: EMA 9/21 + RSI + MACD + SMC$rejectionTag"
+                "CALL confirmed at $cappedConfidence%: EMA 9/21 + EMA 21/50 bias + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.PUT ->
-                "PUT confirmed at $cappedConfidence%: EMA 9/21 + RSI + MACD + SMC$rejectionTag"
+                "PUT confirmed at $cappedConfidence%: EMA 9/21 + EMA 21/50 bias + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.WAIT -> when {
                 unreliableData ->
