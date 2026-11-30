@@ -2,8 +2,8 @@
 package com.example.vision
 
 import android.graphics.Bitmap
-import android.graphics.Rect
 import android.graphics.Color
+import android.graphics.Rect
 import com.example.model.OcrFrameReading
 import com.example.model.PriceScalePoint
 import com.google.mlkit.vision.common.InputImage
@@ -243,7 +243,8 @@ class FrameOcrParser {
             RegexOption.IGNORE_CASE
         )
 
-        var timeframe = "M1"
+        // M1 صرف اسی وقت ہوگا جب OCR اسے واقعی پہچانے۔
+        var timeframe = "UNKNOWN"
         var timeframeDetected = false
 
         for (element in elements) {
@@ -331,7 +332,6 @@ class FrameOcrParser {
 
         val validScaleTicks = filterMonotonicScale(sortedTicks)
 
-        // Active badge: supports blue and green Quotex price labels.
         val badgeCandidates = if (
             sourceBitmap != null &&
             !sourceBitmap.isRecycled
@@ -465,7 +465,7 @@ class FrameOcrParser {
         val effectivePair = detectedPair
             ?: cleanLastPair
             ?: if (currentPriceFromScreen != null) {
-                "QUOTEX M1"
+                "QUOTEX CHART"
             } else {
                 "WAITING CHART"
             }
@@ -483,9 +483,6 @@ class FrameOcrParser {
         )
     }
 
-    /**
-     * Detects active price badges with blue or green backgrounds.
-     */
     private fun activeBadgeScore(
         bitmap: Bitmap,
         textBox: Rect,
