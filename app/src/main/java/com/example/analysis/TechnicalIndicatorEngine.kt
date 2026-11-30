@@ -74,6 +74,71 @@ object TechnicalIndicatorEngine {
     return result
   }
 
+  /**
+   * Stochastic Oscillator (14, 3, 3).
+   * Returns aligned %K and %D series.
+   */
+  fun computeStochastic(
+    candles: List<Candle>,
+    period: Int = 14,
+    smoothKPeriod: Int = 3,
+    dPeriod: Int = 3,
+  ): Pair<List<Double>, List<Double>> {
+    if (candles.isEmpty()) {
+      return Pair(emptyList(), emptyList())
+    }
+
+    val safePeriod = period.coerceAtLeast(1)
+    val safeSmoothK = smoothKPeriod.coerceAtLeast(1)
+    val safeDPeriod = dPeriod.coerceAtLeast(1)
+
+    val rawK = MutableList(candles.size) { 50.0 }
+
+    for (i in candles.indices) {
+      if (i < safePeriod - 1) continue
+
+      val start = i - safePeriod + 1
+      val window = candles.subList(start, i + 1)
+
+      val highestHigh = window.maxOf { it.high }
+      val lowestLow = window.minOf { it.low }
+      val range = highestHigh - lowestLow
+
+      rawK[i] = if (
+        isValid(highestHigh) &&
+        isValid(lowestLow) &&
+        isValid(candles[i].close) &&
+        range > 1e-12
+      ) {
+        (
+          (candles[i].close - lowestLow) / range * 100.0
+        ).coerceIn(0.0, 100.0)
+      } else {
+        50.0
+      }
+    }
+
+    val smoothK = MutableList(candles.size) { 50.0 }
+
+    for (i in candles.indices) {
+      if (i < safeSmoothK - 1) continue
+
+      val start = i - safeSmoothK + 1
+      smoothK[i] = rawK.subList(start, i + 1).average()
+    }
+
+    val dLine = MutableList(candles.size) { 50.0 }
+
+    for (i in candles.indices) {
+      if (i < safeDPeriod - 1) continue
+
+      val start = i - safeDPeriod + 1
+      dLine[i] = smoothK.subList(start, i + 1).average()
+    }
+
+    return Pair(smoothK, dLine)
+  }
+
   fun computeMacd(
     closes: List<Double>,
     fastPeriod: Int = 12,
@@ -145,6 +210,9 @@ object TechnicalIndicatorEngine {
     val ema50 = computeEmaSeries(closes, 50)
 
     val rsi = computeRsiSeries(closes, 14)
+    val (stochasticK, stochasticD) =
+      computeStochastic(candles, 14, 3, 3)
+
     val (macdLine, macdSignal, macdHistogram) =
       computeMacd(closes, 12, 26, 9)
 
@@ -165,6 +233,13 @@ object TechnicalIndicatorEngine {
       previousEma50 = ema50[previous],
 
       rsi14 = rsi[last],
+
+      stochasticKSeries = stochasticK,
+      stochasticDSeries = stochasticD,
+      currentStochasticK = stochasticK[last],
+      previousStochasticK = stochasticK[previous],
+      currentStochasticD = stochasticD[last],
+      previousStochasticD = stochasticD[previous],
 
       macdLine = macdLine[last],
       macdSignal = macdSignal[last],
