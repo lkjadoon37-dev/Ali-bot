@@ -387,7 +387,7 @@ class FrameOcrParser {
                 val timerBox = element.boundingBox
                     ?: return@mapNotNull null
 
-                val timerText = element.text.trim()
+                val timerText = element.text.trim().replace(Regex("\\s+"), "")
 
                 if (!countdownRegex.matches(timerText)) {
                     return@mapNotNull null
