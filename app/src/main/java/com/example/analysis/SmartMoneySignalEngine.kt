@@ -1,3 +1,4 @@
+
 package com.example.analysis
 
 import com.example.model.Candle
@@ -39,17 +40,6 @@ object SmartMoneySignalEngine {
     private const val MIN_SCORE_GAP = 2
 
     fun analyze(candles: List<Candle>): SmartMoneySignalResult {
-        val snapshot = SmartMoneyAnalyzer.analyze(candles)
-
-        if (candles.size < MIN_CANDLES) {
-            return fromSnapshot(
-                snapshot = snapshot,
-                signal = SignalAction.WAIT,
-                confidence = 0,
-                decision = "SMC WAIT: Need at least 12 candles",
-            )
-        }
-
         val validCandles = candles.filter {
             it.open.isFinite() &&
                 it.high.isFinite() &&
@@ -61,18 +51,22 @@ object SmartMoneySignalEngine {
                 it.close in it.low..it.high
         }
 
+        val snapshot = SmartMoneyAnalyzer.analyze(validCandles)
+
         if (validCandles.size < MIN_CANDLES) {
             return fromSnapshot(
                 snapshot = snapshot,
                 signal = SignalAction.WAIT,
                 confidence = 0,
-                decision = "SMC WAIT: Insufficient valid candle data",
+                decision = "SMC WAIT: Need at least 12 valid candles",
             )
         }
 
         val current = validCandles.last()
         val swingHigh = snapshot.swingHighPrice
         val swingLow = snapshot.swingLowPrice
+        val fvg = snapshot.fvg
+        val orderBlock = snapshot.orderBlock
 
         var bullish = 0
         var bearish = 0
@@ -93,26 +87,26 @@ object SmartMoneySignalEngine {
         }
 
         // 3. Fair Value Gap.
-        when (snapshot.fvg?.direction) {
+        when (fvg?.direction) {
             TrendDirection.BULLISH -> {
-                if (snapshot.fvg.isActive) bullish++
+                if (fvg.isActive) bullish++
             }
 
             TrendDirection.BEARISH -> {
-                if (snapshot.fvg.isActive) bearish++
+                if (fvg.isActive) bearish++
             }
 
             else -> Unit
         }
 
         // 4. Order Block.
-        when (snapshot.orderBlock?.direction) {
+        when (orderBlock?.direction) {
             TrendDirection.BULLISH -> {
-                if (!snapshot.orderBlock.isMitigated) bullish++
+                if (!orderBlock.isMitigated) bullish++
             }
 
             TrendDirection.BEARISH -> {
-                if (!snapshot.orderBlock.isMitigated) bearish++
+                if (!orderBlock.isMitigated) bearish++
             }
 
             else -> Unit
@@ -208,7 +202,7 @@ object SmartMoneySignalEngine {
             fvgLowerPrice = fvg?.lowerPrice,
             fvgUpperPrice = fvg?.upperPrice,
             fvgActive = fvg?.isActive ?: false,
-       u     fvgStatus = fvg?.status ?: "None",
+            fvgStatus = fvg?.status ?: "None",
             fvgMitigationPercent = fvg?.mitigationPercent ?: 0.0,
             orderBlockDirection = ob?.direction?.name ?: "None",
             orderBlockLowerPrice = ob?.lowerPrice,
