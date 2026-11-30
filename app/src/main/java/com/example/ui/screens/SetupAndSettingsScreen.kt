@@ -54,6 +54,7 @@ fun SetupAndSettingsScreen(
   isScanning: Boolean,
   onRequestScreenCapture: () -> Unit,
   onRequestOverlayPermission: () -> Unit,
+  onRequestUsageAccess: () -> Unit,
   onRequestNotificationPermission: () -> Unit,
   onScanIntervalChange: (Long) -> Unit,
   onCooldownChange: (Int) -> Unit,
@@ -107,6 +108,22 @@ fun SetupAndSettingsScreen(
         buttonEnabled = true,
         testTag = "permission_overlay_button",
         onClick = onRequestOverlayPermission,
+      )
+    }
+
+    item {
+      PermissionCard(
+        icon = Icons.Default.Layers,
+        title = "Automatic Quotex App Detection (Usage Access)",
+        description =
+          "Allows the scanner to recognize when Quotex or Chrome is in the foreground and show or hide the floating HUD automatically.",
+        isGranted = permissions.usageAccessGranted,
+        grantedLabel = "Granted",
+        pendingLabel = "Action Needed for Auto HUD",
+        buttonText = if (permissions.usageAccessGranted) "Manage Usage Access" else "Grant Usage Access",
+        buttonEnabled = true,
+        testTag = "permission_usage_access_button",
+        onClick = onRequestUsageAccess,
       )
     }
 
