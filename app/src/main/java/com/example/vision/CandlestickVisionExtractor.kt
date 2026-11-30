@@ -75,12 +75,10 @@ class CandlestickVisionExtractor {
         val columns = mutableListOf<ColumnSample>()
 
         for (x in leftX until rightX) {
-
             val bullYs = mutableListOf<Int>()
             val bearYs = mutableListOf<Int>()
 
             for (y in topY until bottomY) {
-
                 val pixel = bitmap.getPixel(x, y)
 
                 val r = Color.red(pixel)
@@ -110,7 +108,8 @@ class CandlestickVisionExtractor {
                 }
             }
 
-            if (bullYs.size + bearYs.size >= 2) {
+            // Allow even a one-pixel candle column.
+            if (bullYs.isNotEmpty() || bearYs.isNotEmpty()) {
                 columns.add(
                     ColumnSample(
                         x = x,
@@ -129,7 +128,6 @@ class CandlestickVisionExtractor {
         val maxGap = 2
 
         for (column in columns) {
-
             val current = clusters.lastOrNull()
 
             if (
@@ -146,9 +144,6 @@ class CandlestickVisionExtractor {
         val maxCandleWidth = max(12, (width * 0.06f).toInt())
 
         clusters.forEach { cluster ->
-
-            if (cluster.size < 2) return@forEach
-
             val clusterWidth =
                 cluster.last().x - cluster.first().x + 1
 
@@ -159,12 +154,19 @@ class CandlestickVisionExtractor {
             val bullPixels = cluster.flatMap { it.bullYs }
             val bearPixels = cluster.flatMap { it.bearYs }
 
+            if (bullPixels.isEmpty() && bearPixels.isEmpty()) {
+                return@forEach
+            }
+
             val isBullish = bullPixels.size >= bearPixels.size
 
             val activeYs =
                 if (isBullish) bullPixels else bearPixels
 
-            if (activeYs.size < 3) return@forEach
+            // Tiny candles may contain only two colored pixels.
+            if (activeYs.size < 2) {
+                return@forEach
+            }
 
             val yHigh = activeYs.minOrNull() ?: return@forEach
             val yLow = activeYs.maxOrNull() ?: return@forEach
@@ -175,29 +177,32 @@ class CandlestickVisionExtractor {
                 return@forEach
             }
 
-            if (verticalSpan < 2) {
-                return@forEach
-            }
-
             val yCounts = activeYs.groupingBy { it }.eachCount()
 
+            // Lower threshold so narrow candle bodies are not discarded.
             val bodyThreshold = max(
-                2,
-                ceil(cluster.size * 0.35).toInt()
+                1,
+                ceil(cluster.size * 0.25).toInt()
             )
 
             val bodyYs = yCounts
                 .filter { it.value >= bodyThreshold }
                 .keys
 
-            if (bodyYs.size < 2) {
+            if (bodyYs.isEmpty()) {
                 return@forEach
             }
 
-            val bodyTop = bodyYs.minOrNull() ?: return@forEach
-            val bodyBottom = bodyYs.maxOrNull() ?: return@forEach
+            var bodyTop = bodyYs.minOrNull() ?: return@forEach
+            var bodyBottom = bodyYs.maxOrNull() ?: return@forEach
 
-            if (bodyBottom <= bodyTop) {
+            // A one-pixel body is valid; give it a half-pixel height.
+            if (bodyTop == bodyBottom) {
+                bodyTop = max(topY, bodyTop - 1)
+                bodyBottom = min(bottomY - 1, bodyBottom + 1)
+            }
+
+            if (bodyBottom < bodyTop) {
                 return@forEach
             }
 
