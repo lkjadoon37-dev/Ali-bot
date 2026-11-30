@@ -210,7 +210,7 @@ fun LiveDashboardScreen(
                         }
                     }
 
-                    if (!permissions.overlayGranted || !permissions.notificationsGranted) {
+                    if (!permissions.overlayGranted || !permissions.notificationsGranted || !permissions.usageAccessGranted) {
                         Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth()
@@ -221,7 +221,7 @@ fun LiveDashboardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Overlay or Alert permission pending",
+                                text = "Overlay, app detection or Alert permission pending",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = trading.waitColor,
                                 modifier = Modifier.weight(1f),
