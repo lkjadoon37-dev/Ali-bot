@@ -1,7 +1,6 @@
 
 package com.example
 
-import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
 import com.example.analysis.SupportResistanceDetector
@@ -12,6 +11,7 @@ import com.example.model.SampleScenarioType
 import com.example.model.SignalAction
 import com.example.model.TrendDirection
 import com.example.vision.FrameOcrParser
+import com.example.vision.OcrBoundingBox
 import com.example.vision.OcrTextElement
 import com.example.vision.SampleChartGenerator
 import org.junit.Assert.assertEquals
@@ -211,11 +211,11 @@ class AnalyzerUnitTest {
       OcrTextElement("M1", null),
       OcrTextElement(
         "00:41",
-        Rect(820, 300, 870, 330)
+        OcrBoundingBox(820, 300, 870, 330)
       ),
       OcrTextElement(
         "1.08500",
-        Rect(900, 300, 980, 330)
+        OcrBoundingBox(900, 300, 980, 330)
       ),
     )
   }
@@ -247,23 +247,23 @@ class AnalyzerUnitTest {
       OcrTextElement("M1", null),
       OcrTextElement(
         "20:08:27 UTC+4",
-        Rect(10, 20, 180, 48)
+        OcrBoundingBox(10, 20, 180, 48)
       ),
-      OcrTextElement("19:52", Rect(100, 675, 150, 700)),
-      OcrTextElement("20:00", Rect(300, 675, 350, 700)),
-      OcrTextElement("20:08", Rect(500, 675, 550, 700)),
-      OcrTextElement("20:16", Rect(700, 675, 750, 700)),
+      OcrTextElement("19:52", OcrBoundingBox(100, 675, 150, 700)),
+      OcrTextElement("20:00", OcrBoundingBox(300, 675, 350, 700)),
+      OcrTextElement("20:08", OcrBoundingBox(500, 675, 550, 700)),
+      OcrTextElement("20:16", OcrBoundingBox(700, 675, 750, 700)),
       OcrTextElement(
         "20:10",
-        Rect(20, 590, 100, 620)
+        OcrBoundingBox(20, 590, 100, 620)
       ),
       OcrTextElement(
         "01:32",
-        Rect(500, 100, 560, 130)
+        OcrBoundingBox(500, 100, 560, 130)
       ),
       OcrTextElement(
         "1.08500",
-        Rect(900, 300, 980, 330)
+        OcrBoundingBox(900, 300, 980, 330)
       ),
     )
 
@@ -289,11 +289,11 @@ class AnalyzerUnitTest {
         OcrTextElement("M1", null),
         OcrTextElement(
           "20:08:27",
-          Rect(10, 20, 150, 48)
+          OcrBoundingBox(10, 20, 150, 48)
         ),
         OcrTextElement(
           "1.08500",
-          Rect(900, 300, 980, 330)
+          OcrBoundingBox(900, 300, 980, 330)
         ),
       ),
       imageWidth = 1080,
@@ -345,15 +345,15 @@ class AnalyzerUnitTest {
         OcrTextElement("M1", null),
         OcrTextElement(
           "20:08:27",
-          Rect(10, 20, 180, 48)
+          OcrBoundingBox(10, 20, 180, 48)
         ),
         OcrTextElement(
           "20:10",
-          Rect(20, 590, 100, 620)
+          OcrBoundingBox(20, 590, 100, 620)
         ),
         OcrTextElement(
           "1.08500",
-          Rect(900, 300, 980, 330)
+          OcrBoundingBox(900, 300, 980, 330)
         ),
       ),
       imageWidth = 1080,
