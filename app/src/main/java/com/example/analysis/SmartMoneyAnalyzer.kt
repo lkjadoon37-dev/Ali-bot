@@ -3,19 +3,26 @@ package com.example.analysis
 
 import com.example.model.Candle
 import com.example.model.TrendDirection
+import kotlin.math.abs
 
 data class FairValueGap(
     val direction: TrendDirection,
     val lowerPrice: Double,
     val upperPrice: Double,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val status: String = "FRESH",
+    val isFresh: Boolean = true,
+    val mitigationPercent: Double = 0.0,
 )
 
 data class OrderBlock(
     val direction: TrendDirection,
     val lowerPrice: Double,
     val upperPrice: Double,
-    val isRetested: Boolean
+    val isRetested: Boolean,
+    val status: String = "FRESH",
+    val isFresh: Boolean = true,
+    val isMitigated: Boolean = false,
 )
 
 data class SmartMoneySnapshot(
@@ -59,10 +66,7 @@ object SmartMoneyAnalyzer {
 
         val recent = valid.takeLast(30)
         val last = recent.last()
-        val lastIndex = recent.lastIndex
 
-        // Confirmed swings require two candles on both sides.
-        // The latest candle is excluded as a swing centre.
         val swingHighs = mutableListOf<SwingPoint>()
         val swingLows = mutableListOf<SwingPoint>()
 
@@ -82,22 +86,17 @@ object SmartMoneyAnalyzer {
                     candle.low <= recent[i + 2].low
 
             if (isSwingHigh) {
-                swingHighs.add(
-                    SwingPoint(i, candle.high)
-                )
+                swingHighs.add(SwingPoint(i, candle.high))
             }
 
             if (isSwingLow) {
-                swingLows.add(
-                    SwingPoint(i, candle.low)
-                )
+                swingLows.add(SwingPoint(i, candle.low))
             }
         }
 
         val priorHigh = swingHighs.lastOrNull()
         val priorLow = swingLows.lastOrNull()
 
-        // Determine the preceding structure from actual swing sequence.
         val lastTwoHighs = swingHighs.takeLast(2)
         val lastTwoLows = swingLows.takeLast(2)
 
@@ -127,7 +126,6 @@ object SmartMoneyAnalyzer {
             else -> TrendDirection.SIDEWAYS
         }
 
-        // Break must be a candle close beyond the actual swing price.
         val bullishBreak =
             priorHigh != null &&
                 last.close > priorHigh.price
@@ -155,7 +153,6 @@ object SmartMoneyAnalyzer {
                 "NO STRUCTURE BREAK"
         }
 
-        // Exact broken swing level, never the current candle close.
         val structureBreakPrice = when {
             bullishBreak -> priorHigh?.price
             bearishBreak -> priorLow?.price
@@ -178,12 +175,17 @@ object SmartMoneyAnalyzer {
             else -> "NO LIQUIDITY SWEEP"
         }
 
-        val fvg = detectFvg(recent)
+        val atr = calculateAtr(recent)
+
+        val fvg = detectFvg(
+            candles = recent,
+            atr = atr,
+        )
 
         val orderBlock = detectOrderBlock(
-            recent,
-            bullishBreak,
-            bearishBreak
+            candles = recent,
+            bullishBreak = bullishBreak,
+            bearishBreak = bearishBreak,
         )
 
         var bull = 0
@@ -198,8 +200,15 @@ object SmartMoneyAnalyzer {
         if (fvg?.direction == TrendDirection.BULLISH) bull++
         if (fvg?.direction == TrendDirection.BEARISH) bear++
 
-        if (orderBlock?.direction == TrendDirection.BULLISH) bull++
-        if (orderBlock?.direction == TrendDirection.BEARISH) bear++
+        if (
+            orderBlock?.direction == TrendDirection.BULLISH &&
+            !orderBlock.isMitigated
+        ) bull++
+
+        if (
+            orderBlock?.direction == TrendDirection.BEARISH &&
+            !orderBlock.isMitigated
+        ) bear++
 
         val summary = when {
             bull > bear ->
@@ -226,73 +235,140 @@ object SmartMoneyAnalyzer {
         )
     }
 
+    private fun calculateAtr(candles: List<Candle>): Double {
+        if (candles.size < 2) return 0.0
+
+        val ranges = candles.takeLast(15).mapIndexedNotNull { index, candle ->
+            val previous = candles.getOrNull(
+                candles.indexOf(candle) - 1
+            )
+
+            val range = if (previous == null) {
+                candle.high - candle.low
+            } else {
+                maxOf(
+                    candle.high - candle.low,
+                    abs(candle.high - previous.close),
+                    abs(candle.low - previous.close),
+                )
+            }
+
+            range.takeIf { it.isFinite() && it > 0.0 }
+        }
+
+        return ranges.average().takeIf {
+            it.isFinite() && it > 0.0
+        } ?: 0.0
+    }
+
     private fun detectFvg(
-        candles: List<Candle>
+        candles: List<Candle>,
+        atr: Double,
     ): FairValueGap? {
 
         if (candles.size < 3) return null
 
-        // Search newest three-candle gaps first.
+        // Ignore tiny gaps smaller than 10% of ATR.
+        val minimumGapSize = if (atr > 0.0) {
+            atr * 0.10
+        } else {
+            0.0
+        }
+
         for (i in candles.lastIndex downTo 2) {
 
             val first = candles[i - 2]
-            val middle = candles[i - 1]
             val third = candles[i]
 
-            // Ignore invalid or zero-width gaps.
             if (
                 !first.high.isFinite() ||
                 !first.low.isFinite() ||
-                !middle.high.isFinite() ||
-                !middle.low.isFinite() ||
                 !third.high.isFinite() ||
                 !third.low.isFinite()
             ) continue
 
-            // Bullish FVG: third candle low above first candle high.
             if (third.low > first.high) {
 
                 val lower = first.high
                 val upper = third.low
+                val gapSize = upper - lower
 
-                // Fully mitigated when a later candle reaches
-                // or passes the lower boundary.
-                val fullyFilled = (i + 1..candles.lastIndex)
-                    .any { index ->
-                        candles[index].low <= lower
-                    }
+                if (gapSize < minimumGapSize) continue
 
-                if (!fullyFilled) {
-                    return FairValueGap(
-                        direction = TrendDirection.BULLISH,
-                        lowerPrice = lower,
-                        upperPrice = upper,
-                        isActive = true
-                    )
+                val laterCandles = candles.subList(
+                    i + 1,
+                    candles.size
+                )
+
+                val lowestLaterPrice =
+                    laterCandles.minOfOrNull { it.low }
+
+                val mitigationPercent = if (
+                    lowestLaterPrice == null
+                ) {
+                    0.0
+                } else {
+                    (
+                        (upper - lowestLaterPrice) /
+                            gapSize * 100.0
+                        ).coerceIn(0.0, 100.0)
                 }
+
+                if (mitigationPercent >= 100.0) continue
+
+                val isFresh = mitigationPercent <= 0.0
+
+                return FairValueGap(
+                    direction = TrendDirection.BULLISH,
+                    lowerPrice = lower,
+                    upperPrice = upper,
+                    isActive = true,
+                    status = if (isFresh) "FRESH" else "TESTED",
+                    isFresh = isFresh,
+                    mitigationPercent = mitigationPercent,
+                )
             }
 
-            // Bearish FVG: third candle high below first candle low.
             if (third.high < first.low) {
 
                 val lower = third.high
                 val upper = first.low
+                val gapSize = upper - lower
 
-                // Fully mitigated when a later candle reaches
-                // or passes the upper boundary.
-                val fullyFilled = (i + 1..candles.lastIndex)
-                    .any { index ->
-                        candles[index].high >= upper
-                    }
+                if (gapSize < minimumGapSize) continue
 
-                if (!fullyFilled) {
-                    return FairValueGap(
-                        direction = TrendDirection.BEARISH,
-                        lowerPrice = lower,
-                        upperPrice = upper,
-                        isActive = true
-                    )
+                val laterCandles = candles.subList(
+                    i + 1,
+                    candles.size
+                )
+
+                val highestLaterPrice =
+                    laterCandles.maxOfOrNull { it.high }
+
+                val mitigationPercent = if (
+                    highestLaterPrice == null
+                ) {
+                    0.0
+                } else {
+                    (
+                        (highestLaterPrice - lower) /
+                            gapSize * 100.0
+                        ).coerceIn(0.0, 100.0)
                 }
+
+                if (mitigationPercent >= 100.0) continue
+
+                val isFresh = mitigationPercent <= 0.0
+
+                return FairValueGap(
+                    direction = TrendDirection.BEARISH,
+                    lowerPrice = lower,
+                    upperPrice = upper,
+                    isActive = true,
+                    status = if (isFresh) "FRESH" else "TESTED",
+                    isFresh = isFresh,
+                    mitigationPercent = mitigationPercent,
+                )
             }
         }
 
@@ -302,7 +378,7 @@ object SmartMoneyAnalyzer {
     private fun detectOrderBlock(
         candles: List<Candle>,
         bullishBreak: Boolean,
-        bearishBreak: Boolean
+        bearishBreak: Boolean,
     ): OrderBlock? {
 
         if (!bullishBreak && !bearishBreak) return null
@@ -312,7 +388,6 @@ object SmartMoneyAnalyzer {
 
         val searchStart = (lastIndex - 8).coerceAtLeast(0)
 
-        // Find the nearest opposite-colour candle before the break.
         for (i in lastIndex - 1 downTo searchStart) {
 
             val candle = candles[i]
@@ -324,18 +399,34 @@ object SmartMoneyAnalyzer {
 
                 if (upper <= lower) continue
 
-                val wasRetested = (i + 1 until lastIndex)
-                    .any { index ->
-                        val later = candles[index]
-                        later.low <= upper &&
-                            later.high >= lower
-                    }
+                val laterCandles = candles.subList(
+                    i + 1,
+                    candles.size
+                )
+
+                val wasRetested = laterCandles.any { later ->
+                    later.low <= upper &&
+                        later.high >= lower
+                }
+
+                val isMitigated = laterCandles.any { later ->
+                    later.close < lower
+                }
+
+                val status = when {
+                    isMitigated -> "MITIGATED"
+                    wasRetested -> "TESTED"
+                    else -> "FRESH"
+                }
 
                 return OrderBlock(
                     direction = TrendDirection.BULLISH,
                     lowerPrice = lower,
                     upperPrice = upper,
-                    isRetested = wasRetested
+                    isRetested = wasRetested,
+                    status = status,
+                    isFresh = status == "FRESH",
+                    isMitigated = isMitigated,
                 )
             }
 
@@ -346,18 +437,34 @@ object SmartMoneyAnalyzer {
 
                 if (upper <= lower) continue
 
-                val wasRetested = (i + 1 until lastIndex)
-                    .any { index ->
-                        val later = candles[index]
-                        later.high >= lower &&
-                            later.low <= upper
-                    }
+                val laterCandles = candles.subList(
+                    i + 1,
+                    candles.size
+                )
+
+                val wasRetested = laterCandles.any { later ->
+                    later.high >= lower &&
+                        later.low <= upper
+                }
+
+                val isMitigated = laterCandles.any { later ->
+                    later.close > upper
+                }
+
+                val status = when {
+                    isMitigated -> "MITIGATED"
+                    wasRetested -> "TESTED"
+                    else -> "FRESH"
+                }
 
                 return OrderBlock(
                     direction = TrendDirection.BEARISH,
                     lowerPrice = lower,
                     upperPrice = upper,
-                    isRetested = wasRetested
+                    isRetested = wasRetested,
+                    status = status,
+                    isFresh = status == "FRESH",
+                    isMitigated = isMitigated,
                 )
             }
         }
