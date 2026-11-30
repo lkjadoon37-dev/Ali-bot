@@ -577,7 +577,9 @@ class ScreenAnalyzerService : Service() {
                     }
 
                 val signalText =
-                    "${safeResult.signal.label} • ${safeResult.confidencePercent}%"
+                    "${safeResult.signal.label} • ${safeResult.confidencePercent}% • " +
+                        "TF ${safeResult.timeframeLabel} • OCR " +
+                        "${(safeResult.ocrClarityScore * 100).toInt()}%"
 
                 val trendText = "TREND: ${safeResult.trend.name}"
                 val lastCandle = safeResult.candles.lastOrNull()
@@ -617,7 +619,8 @@ class ScreenAnalyzerService : Service() {
                     "$pairText • ${safeResult.mode.label}"
 
                 val framesText =
-                    "$frameCount frames • Price: $priceText"
+                    "$frameCount screen frames • ${safeResult.candles.size} candles • " +
+                        "Price: $priceText • Timer: ${safeResult.candleCountdown ?: "--"}"
 
                 mainHandler.post {
                     if (isScanning) {

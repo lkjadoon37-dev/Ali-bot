@@ -260,7 +260,10 @@ class FrameOcrParser {
 
         for (element in elements) {
             val box = element.boundingBox
-            if (box != null && box.top > safeHeight * 0.45f) continue
+            // Quotex may place the timeframe selector lower than the top toolbar
+            // on compact/mobile layouts. Keep the search in the upper 60% only
+            // so chart-axis labels and bottom expiry times are not treated as timeframe.
+            if (box != null && box.top > safeHeight * 0.60f) continue
 
             val match = timeframeRegex.find(element.text) ?: continue
             val value = match.value
@@ -551,7 +554,15 @@ class FrameOcrParser {
                     green > red * 1.15 &&
                     green > blue * 1.05
 
-                if (isBlue || isGreen) {
+                // Quotex's active-price badge can be red for a falling quote.
+                // Include red badges as well as blue/green to avoid treating
+                // multiple right-axis labels as an ambiguous current price.
+                val isRed =
+                    red >= 100 &&
+                    red > green * 1.15 &&
+                    red > blue * 1.05
+
+                if (isBlue || isGreen || isRed) {
                     badgePixels++
                 }
             }

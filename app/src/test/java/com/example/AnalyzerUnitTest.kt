@@ -234,6 +234,28 @@ class AnalyzerUnitTest {
   }
 
   @Test
+  fun `parser detects M1 timeframe in lower mobile toolbar region`() {
+    val parser = FrameOcrParser()
+
+    val result = parser.parseElements(
+      elements = listOf(
+        OcrTextElement(
+          "M1",
+          OcrBoundingBox(80, 365, 115, 390)
+        ),
+        OcrTextElement(
+          "1.08500",
+          OcrBoundingBox(900, 300, 980, 330)
+        ),
+      ),
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertEquals("M1", result.timeframeLabel)
+  }
+
+  @Test
   fun `parser reads timer beside active current price badge`() {
     val parser = FrameOcrParser()
 
@@ -346,6 +368,7 @@ class AnalyzerUnitTest {
     assertEquals(SignalAction.CALL, evaluateAt("00:59"))
     assertEquals(SignalAction.CALL, evaluateAt("00:32"))
     assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+    assertEquals(SignalAction.WAIT, evaluateAt("00:15"))
   }
 
   @Test

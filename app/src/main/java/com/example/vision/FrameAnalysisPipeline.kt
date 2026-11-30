@@ -254,9 +254,19 @@ class FrameAnalysisPipeline(
         val finalResult = if (isWrongLiveTimeframe) {
             result.copy(
                 signal = SignalAction.WAIT,
-                decisionSummary =
-                    "WAIT: M1 chart required. Detected timeframe: " +
-                        effectiveOcr.timeframeLabel,
+                decisionSummary = buildString {
+                    append("WAIT: M1 chart required. Detected timeframe: ")
+                    append(effectiveOcr.timeframeLabel)
+                    append(" • OCR clarity ")
+                    append((effectiveOcr.ocrClarityScore * 100).toInt())
+                    append("%")
+                    append(" • ")
+                    append(result.candles.size)
+                    append("/25 screen candles")
+                    if (effectiveOcr.usedFallback) {
+                        append(" • OCR fallback active")
+                    }
+                },
 
                 smcSignal = SignalAction.WAIT,
                 smcDecisionSummary =

@@ -123,6 +123,114 @@ fun CandlestickChartCard(
 
             Spacer(Modifier.height(12.dp))
 
+            // Keep the current market price visible above the chart instead of
+            // relying only on small labels drawn at the chart's right edge.
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = trading.chartBackground,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    trading.cardBorder
+                ),
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    Text(
+                        text = "CURRENT PRICE",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = if (result.currentPrice.isFinite() && result.currentPrice > 0.0) {
+                            "%.5f".format(result.currentPrice)
+                        } else {
+                            "PRICE UNAVAILABLE"
+                        },
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (result.priceIsNormalizedFallback) {
+                            "WARNING: NORMALIZED / FALLBACK PRICE"
+                        } else {
+                            "LIVE SCREEN PRICE • ${result.timeframeLabel}"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (result.priceIsNormalizedFallback) {
+                            trading.putColor
+                        } else {
+                            trading.callColor
+                        },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = trading.chartBackground,
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    trading.cardBorder
+                ),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Text(
+                        text = "SMART MONEY CONCEPTS (SMC)",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Structure: ${result.smcStructure}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF40C4FF),
+                    )
+                    Text(
+                        text = "Liquidity sweep: ${result.smcLiquiditySweep}",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Fair Value Gap: ${result.smcFvgStatus} (${result.smcFvgDirection})",
+                        fontSize = 13.sp,
+                        color = Color(0xFFB388FF),
+                    )
+                    Text(
+                        text = "Order Block: ${result.smcOrderBlockStatus} (${result.smcOrderBlockDirection})",
+                        fontSize = 13.sp,
+                        color = Color(0xFFFFD740),
+                    )
+                    Text(
+                        text = "SMC Signal: ${result.smcSignal.label} • ${result.smcConfidencePercent}%",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = when (result.smcSignal) {
+                            com.example.model.SignalAction.CALL -> trading.callColor
+                            com.example.model.SignalAction.PUT -> trading.putColor
+                            com.example.model.SignalAction.WAIT -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Text(
+                        text = result.smcSummary,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -653,7 +761,8 @@ fun CandlestickChartCanvas(
         // Compact SMC status in chart's upper corner.
         if (showSmc) {
             textPaint.color = android.graphics.Color.WHITE
-            textPaint.textSize = 10f
+            textPaint.textSize = 13f
+            textPaint.typeface = android.graphics.Typeface.DEFAULT_BOLD
 
             val status = result.smcStructure
             nativeCanvas.drawText(
