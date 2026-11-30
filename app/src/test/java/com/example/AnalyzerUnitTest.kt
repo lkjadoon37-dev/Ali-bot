@@ -174,6 +174,37 @@ class AnalyzerUnitTest {
     assertTrue(sr.allZones.isNotEmpty())
   }
 
+  @Test
+  fun `live SMC and reversal engines wait until 25 reliable candles exist`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).takeLast(12)
+
+    val ocr = OcrFrameReading(
+      pairName = "EUR/USD",
+      isOtc = false,
+      currentPrice = candles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = "00:45",
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.95,
+      usedFallback = false,
+      rawLabelsDetected = listOf("EUR/USD", "M1"),
+    )
+
+    val result = SignalEngine().evaluateFrame(
+      candles = candles,
+      ocrReading = ocr,
+      mode = AnalyzerMode.LIVE_SCREEN_SCAN,
+      priceIsNormalizedFallback = false,
+    )
+
+    assertEquals(SignalAction.WAIT, result.smcSignal)
+    assertEquals(SignalAction.WAIT, result.reversalSignal)
+    assertEquals("DATA REQUIRED", result.reversalPhase)
+    assertTrue(result.smcDecisionSummary.contains("25"))
+  }
+
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
     return listOf(
       OcrTextElement("EUR/USD (OTC)", null),
