@@ -3,7 +3,6 @@ package com.example.vision
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.Rect
 import com.example.model.OcrFrameReading
 import com.example.model.PriceScalePoint
 import com.google.mlkit.vision.common.InputImage
@@ -15,9 +14,18 @@ import kotlin.math.abs
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
+data class OcrBoundingBox(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+) {
+    val height: Int get() = bottom - top
+}
+
 data class OcrTextElement(
     val text: String,
-    val boundingBox: Rect?,
+    val boundingBox: OcrBoundingBox?,
 )
 
 class FrameOcrParser {
@@ -34,7 +42,7 @@ class FrameOcrParser {
 
     private data class PriceCandidate(
         val price: Double,
-        val box: Rect,
+        val box: OcrBoundingBox,
     )
 
     suspend fun parseBitmap(
@@ -71,7 +79,9 @@ class FrameOcrParser {
                                     items.add(
                                         OcrTextElement(
                                             text = line.text,
-                                            boundingBox = line.boundingBox
+                                            boundingBox = line.boundingBox?.let { box ->
+                                                OcrBoundingBox(box.left, box.top, box.right, box.bottom)
+                                            }
                                         )
                                     )
                                 }
@@ -474,7 +484,7 @@ class FrameOcrParser {
 
     private fun activeBadgeScore(
         bitmap: Bitmap,
-        textBox: Rect,
+        textBox: OcrBoundingBox,
     ): Double {
 
         if (bitmap.isRecycled ||
@@ -484,11 +494,11 @@ class FrameOcrParser {
             return 0.0
         }
 
-        val paddingX = (textBox.height() * 0.75f)
+        val paddingX = (textBox.height * 0.75f)
             .toInt()
             .coerceAtLeast(5)
 
-        val paddingY = (textBox.height() * 0.55f)
+        val paddingY = (textBox.height * 0.55f)
             .toInt()
             .coerceAtLeast(4)
 
