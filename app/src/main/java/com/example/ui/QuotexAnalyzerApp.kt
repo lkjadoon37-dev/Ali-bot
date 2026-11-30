@@ -160,6 +160,12 @@ fun QuotexAnalyzerApp(
     overlaySettingsLauncher.launch(intent)
   }
 
+  fun launchUsageAccessSettings() {
+    runCatching {
+      context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
+  }
+
   fun launchNotificationPermission() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -292,6 +298,7 @@ fun QuotexAnalyzerApp(
                 isScanning = scanStatus.isScanning,
                 onRequestScreenCapture = { launchMediaProjectionPrompt() },
                 onRequestOverlayPermission = { launchOverlaySettings() },
+                onRequestUsageAccess = { launchUsageAccessSettings() },
                 onRequestNotificationPermission = { launchNotificationPermission() },
                 onScanIntervalChange = { viewModel.setScanIntervalMs(it) },
                 onCooldownChange = { viewModel.setAlertCooldownSeconds(it) },
