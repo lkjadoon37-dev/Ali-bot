@@ -213,8 +213,8 @@ class FrameAnalysisPipeline(
 
         val hasNoRealCandles = candlesToAnalyze.isEmpty()
 
-        // A single internal placeholder is used only because the signal
-        // engine requires at least one candle. It is removed from output.
+        // Internal placeholder is used only because the signal engine
+        // requires at least one candle. It is removed from output.
         val evaluationCandles =
             if (hasNoRealCandles) {
                 buildInternalEvaluationCandle(anchorPrice ?: 1.0)
@@ -254,13 +254,23 @@ class FrameAnalysisPipeline(
         val finalResult = if (isWrongLiveTimeframe) {
             result.copy(
                 signal = SignalAction.WAIT,
-                confidencePercent = minOf(
-                    result.confidencePercent,
-                    60
-                ),
+                confidencePercent = 0,
                 decisionSummary =
                     "WAIT: M1 chart required. Detected timeframe: " +
-                        effectiveOcr.timeframeLabel
+                        effectiveOcr.timeframeLabel,
+
+                smcSignal = SignalAction.WAIT,
+                smcConfidencePercent = 0,
+                smcDecisionSummary =
+                    "SMC WAIT: M1 chart required",
+
+                reversalSignal = SignalAction.WAIT,
+                reversalConfidencePercent = 0,
+                reversalPhase = "M1 REQUIRED",
+                reversalEarlyWarning = false,
+                reversalConfirmed = false,
+                reversalSummary =
+                    "Reversal WAIT: M1 chart required"
             )
         } else {
             result
@@ -280,6 +290,10 @@ class FrameAnalysisPipeline(
             trend = TrendDirection.SIDEWAYS,
             signal = SignalAction.WAIT,
             confidencePercent = 0,
+            decisionSummary =
+                "WAIT: No reliable candles detected. " +
+                    "Check chart visibility and price scale.",
+
             pattern = CandlestickPattern.NEUTRAL,
 
             indicators = IndicatorSnapshot(
@@ -322,10 +336,9 @@ class FrameAnalysisPipeline(
                 statusSummary = "No reliable candle data"
             ),
 
-            decisionSummary =
-                "WAIT: No reliable candles detected. " +
-                    "Check chart visibility and price scale.",
-
+            smcSignal = SignalAction.WAIT,
+            smcConfidencePercent = 0,
+            smcDecisionSummary = "SMC WAIT: No reliable candles",
             smcStructure = "Not available",
             smcStructureBreakPrice = null,
             smcSwingHighPrice = null,
@@ -346,7 +359,14 @@ class FrameAnalysisPipeline(
             smcOrderBlockMitigated = false,
             smcBullishPoints = 0,
             smcBearishPoints = 0,
-            smcSummary = "Unavailable: no reliable candles"
+            smcSummary = "Unavailable: no reliable candles",
+
+            reversalSignal = SignalAction.WAIT,
+            reversalConfidencePercent = 0,
+            reversalPhase = "NO REVERSAL",
+            reversalEarlyWarning = false,
+            reversalConfirmed = false,
+            reversalSummary = "Unavailable: no reliable candles"
         )
     }
 
