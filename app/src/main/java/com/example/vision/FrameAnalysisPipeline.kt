@@ -5,10 +5,14 @@ import android.graphics.Bitmap
 import com.example.analysis.SignalEngine
 import com.example.model.AnalyzerMode
 import com.example.model.Candle
+import com.example.model.CandlestickPattern
+import com.example.model.IndicatorSnapshot
 import com.example.model.OcrFrameReading
 import com.example.model.SampleScenarioType
 import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
+import com.example.model.SupportResistanceSummary
+import com.example.model.TrendDirection
 
 class FrameAnalysisPipeline(
     private val ocrParser: FrameOcrParser = FrameOcrParser(),
@@ -156,10 +160,12 @@ class FrameAnalysisPipeline(
 
             isLiveMode -> {
                 if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
+                    // Last candle may still be forming. Exclude it.
                     candlesToAnalyze = extractedCandles.dropLast(1)
                 } else {
+                    // Keep real candles. Never replace them with fake history.
+                    candlesToAnalyze = extractedCandles
                     insufficientData = true
-                    candlesToAnalyze = emptyList()
                 }
             }
 
@@ -205,14 +211,18 @@ class FrameAnalysisPipeline(
             mode
         }
 
+        val hasNoRealCandles = candlesToAnalyze.isEmpty()
+
+        // A single internal placeholder is used only because the signal
+        // engine requires at least one candle. It is removed from output.
         val evaluationCandles =
-            if (candlesToAnalyze.isEmpty()) {
-                buildNeutralFallbackSeries(anchorPrice ?: 1.0)
+            if (hasNoRealCandles) {
+                buildInternalEvaluationCandle(anchorPrice ?: 1.0)
             } else {
                 candlesToAnalyze
             }
 
-        val result = signalEngine.evaluateFrame(
+        val evaluatedResult = signalEngine.evaluateFrame(
             candles = evaluationCandles,
             ocrReading = effectiveOcr,
             mode = effectiveMode,
@@ -222,6 +232,12 @@ class FrameAnalysisPipeline(
                     fallbackCandles != null ||
                     freshPriceMissing
         )
+
+        val result = if (hasNoRealCandles) {
+            clearUnavailableAnalysis(evaluatedResult)
+        } else {
+            evaluatedResult
+        }
 
         val cleanedPrice = if (isLiveMode) {
             freshOcrPrice ?: 0.0
@@ -256,6 +272,84 @@ class FrameAnalysisPipeline(
         )
     }
 
+    private fun clearUnavailableAnalysis(
+        result: SignalAnalysisResult
+    ): SignalAnalysisResult {
+
+        return result.copy(
+            trend = TrendDirection.SIDEWAYS,
+            signal = SignalAction.WAIT,
+            confidencePercent = 0,
+            pattern = CandlestickPattern.NEUTRAL,
+
+            indicators = IndicatorSnapshot(
+                ema9Series = emptyList(),
+                ema21Series = emptyList(),
+                currentEma9 = 0.0,
+                previousEma9 = 0.0,
+                currentEma21 = 0.0,
+                previousEma21 = 0.0,
+                atr = 0.0
+            ),
+
+            srSummary = SupportResistanceSummary(
+                immediateSupport = null,
+                strongSupport = null,
+                immediateResistance = null,
+                strongResistance = null,
+                allZones = emptyList()
+            ),
+
+            candles = emptyList(),
+
+            criteria = result.criteria.map {
+                it.copy(
+                    detail = "Unavailable: no reliable candle data",
+                    scoreEarned = 0,
+                    passed = false,
+                    bullishAligned = false,
+                    bearishAligned = false
+                )
+            },
+
+            wickRejection = result.wickRejection.copy(
+                hasBullishLowerWick = false,
+                hasBearishUpperWick = false,
+                lowerWickRatio = 0.0,
+                upperWickRatio = 0.0,
+                nearSupportZone = null,
+                nearResistanceZone = null,
+                statusSummary = "No reliable candle data"
+            ),
+
+            decisionSummary =
+                "WAIT: No reliable candles detected. " +
+                    "Check chart visibility and price scale.",
+
+            smcStructure = "Not available",
+            smcStructureBreakPrice = null,
+            smcSwingHighPrice = null,
+            smcSwingLowPrice = null,
+            smcLiquiditySweep = "None",
+            smcFvgDirection = "None",
+            smcFvgLowerPrice = null,
+            smcFvgUpperPrice = null,
+            smcFvgActive = false,
+            smcFvgStatus = "None",
+            smcFvgMitigationPercent = 0.0,
+            smcOrderBlockDirection = "None",
+            smcOrderBlockLowerPrice = null,
+            smcOrderBlockUpperPrice = null,
+            smcOrderBlockRetested = false,
+            smcOrderBlockStatus = "None",
+            smcOrderBlockFresh = false,
+            smcOrderBlockMitigated = false,
+            smcBullishPoints = 0,
+            smcBearishPoints = 0,
+            smcSummary = "Unavailable: no reliable candles"
+        )
+    }
+
     private fun sanitizeCandles(candles: List<Candle>): List<Candle> {
         return candles.mapNotNull { candle ->
             val values = listOf(
@@ -286,21 +380,23 @@ class FrameAnalysisPipeline(
         }
     }
 
-    private fun buildNeutralFallbackSeries(anchor: Double): List<Candle> {
+    private fun buildInternalEvaluationCandle(
+        anchor: Double
+    ): List<Candle> {
         val safeAnchor = anchor.takeIf {
             it.isFinite() && it > 0.0
         } ?: 1.0
 
-        val step = safeAnchor * 0.0002
+        val step = (safeAnchor * 0.0002).coerceAtLeast(0.000001)
 
-        return (0 until 22).map { index ->
+        return listOf(
             Candle(
-                index = index,
+                index = 0,
                 open = safeAnchor,
                 high = safeAnchor + step,
                 low = (safeAnchor - step).coerceAtLeast(0.000001),
                 close = safeAnchor
             )
-        }
+        )
     }
 }
