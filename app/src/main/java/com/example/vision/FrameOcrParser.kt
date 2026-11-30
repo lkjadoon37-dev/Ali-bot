@@ -241,7 +241,7 @@ class FrameOcrParser {
         // Accept common OCR variants only in the upper chart toolbar.
         // This prevents axis labels and expiry times being mistaken for timeframe.
         val timeframeRegex = Regex(
-            """(?<![A-Z0-9])(M\\s*[1I|l]|1\\s*M(?:IN)?|S\\s*5|5\\s*S|15\\s*S|30\\s*S|M\\s*5|5\\s*M)(?![A-Z0-9])""",
+            """(?<![A-Z0-9])(M\s*[1I|l]|1\s*M(?:IN)?|S\s*5|5\s*S|15\s*S|30\s*S|M\s*5|5\s*M)(?![A-Z0-9])""",
             RegexOption.IGNORE_CASE
         )
 
@@ -255,7 +255,7 @@ class FrameOcrParser {
             val match = timeframeRegex.find(element.text) ?: continue
             val value = match.value
                 .uppercase()
-                .replace(Regex("\\s+"), "")
+                .replace(Regex("\s+"), "")
                 .replace("I", "1")
                 .replace("|", "1")
                 .replace("L", "1")
