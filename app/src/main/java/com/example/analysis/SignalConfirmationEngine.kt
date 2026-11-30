@@ -13,7 +13,7 @@ import kotlin.math.abs
 
 object SignalConfirmationEngine {
 
-    private const val THRESHOLD_PERCENT = 65
+    private const val THRESHOLD_PERCENT = 70
     private const val MIN_REQUIRED_CANDLES = 25
 
     fun evaluate(
@@ -317,7 +317,7 @@ object SignalConfirmationEngine {
                 (if (stochasticBear) 1 else 0)
 
         val rawCandidateSignal = when {
-            cappedConfidence < THRESHOLD_PERCENT ->
+            cappedConfidence <= THRESHOLD_PERCENT ->
                 SignalAction.WAIT
 
             isBullCandidate &&
