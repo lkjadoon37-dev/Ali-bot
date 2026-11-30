@@ -60,6 +60,9 @@ object SignalConfirmationEngine {
 
         val smartMoney = SmartMoneyAnalyzer.analyze(candles)
 
+        // RSI + Stochastic divergence: bonus scoring only.
+        val divergence = MomentumDivergenceAnalyzer.analyze(candles)
+
         val smcBullConfirmed =
             smartMoney.bullishPoints >= 2 &&
                 smartMoney.bullishPoints > smartMoney.bearishPoints
@@ -196,6 +199,9 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
+        val divergenceScoreBull = divergence.bullishScore
+        val divergenceScoreBear = divergence.bearishScore
+
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0)
                 .toInt()
@@ -212,6 +218,7 @@ object SignalConfirmationEngine {
                 macdScoreBull +
                 srScoreBull +
                 patternScoreBull +
+                divergenceScoreBull +
                 ocrPoints
 
         val bearTotalRaw =
@@ -221,6 +228,7 @@ object SignalConfirmationEngine {
                 macdScoreBear +
                 srScoreBear +
                 patternScoreBear +
+                divergenceScoreBear +
                 ocrPoints
 
         val isBullCandidate = bullTotalRaw >= bearTotalRaw
@@ -329,6 +337,36 @@ object SignalConfirmationEngine {
                 passed = if (isBullCandidate) rsiBull else rsiBear,
                 bullishAligned = rsiBull,
                 bearishAligned = rsiBear,
+            ),
+            CriterionEvaluation(
+                name = "Stochastic 14/3/3",
+                detail = String.format(
+                    "K %.1f / D %.1f",
+                    indicators.currentStochasticK,
+                    indicators.currentStochasticD
+                ),
+                scoreEarned = 0,
+                maxScore = 0,
+                passed = false,
+                bullishAligned =
+                    indicators.currentStochasticK >
+                        indicators.currentStochasticD,
+                bearishAligned =
+                    indicators.currentStochasticK <
+                        indicators.currentStochasticD,
+            ),
+            CriterionEvaluation(
+                name = "RSI / Stochastic Divergence",
+                detail = divergence.summary,
+                scoreEarned = if (isBullCandidate) {
+                    divergenceScoreBull
+                } else {
+                    divergenceScoreBear
+                },
+                maxScore = 10,
+                passed = divergence.bullish || divergence.bearish,
+                bullishAligned = divergence.bullish,
+                bearishAligned = divergence.bearish,
             ),
             CriterionEvaluation(
                 name = "MACD 12/26/9",
