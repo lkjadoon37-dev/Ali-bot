@@ -255,7 +255,7 @@ class FrameOcrParser {
             val match = timeframeRegex.find(element.text) ?: continue
             val value = match.value
                 .uppercase()
-                .replace(Regex("\s+"), "")
+                .replace(Regex("\\s+"), "")
                 .replace("I", "1")
                 .replace("|", "1")
                 .replace("L", "1")
@@ -318,8 +318,8 @@ class FrameOcrParser {
         val uniqueCandidates = candidatePrices.distinctBy {
             Triple(
                 it.price,
-                it.((box.left + box.right) / 2),
-                it.((box.top + box.bottom) / 2)
+                it.box.left,
+                it.box.top
             )
         }
 
