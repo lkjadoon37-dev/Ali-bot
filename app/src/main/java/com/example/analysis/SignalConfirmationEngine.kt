@@ -10,10 +10,12 @@ import com.example.model.SignalAction
 import com.example.model.SignalAnalysisResult
 import com.example.model.TrendDirection
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 70
+    private const val MAX_TOTAL_SCORE = 113.0
     private const val MIN_REQUIRED_CANDLES = 25
 
     fun evaluate(
@@ -291,13 +293,20 @@ object SignalConfirmationEngine {
         val countdownSeconds = parseCountdownSeconds(ocrReading.candleCountdown)
         val signalWindowOpen = countdownSeconds != null && countdownSeconds in 32..59
 
+        // Convert the weighted factor total to a real percentage. The nine
+        // displayed factors add up to 113 points, not 100.
+        val dominantPercent =
+            (dominantRaw * 100.0 / MAX_TOTAL_SCORE)
+                .roundToInt()
+                .coerceIn(0, 100)
+
         val cappedConfidence = when {
-            unreliableData -> minOf(dominantRaw, 60)
-            !ocrClear -> minOf(dominantRaw, 60)
-            !signalWindowOpen -> minOf(dominantRaw, 49)
-            isChoppyOrDoji || isEmaChop -> minOf(dominantRaw, 58)
-            hasDirectionConflict -> minOf(dominantRaw, 62)
-            else -> dominantRaw.coerceIn(0, 100)
+            unreliableData -> minOf(dominantPercent, 60)
+            !ocrClear -> minOf(dominantPercent, 60)
+            !signalWindowOpen -> minOf(dominantPercent, 49)
+            isChoppyOrDoji || isEmaChop -> minOf(dominantPercent, 58)
+            hasDirectionConflict -> minOf(dominantPercent, 62)
+            else -> dominantPercent
         }
 
         val bullStructureSupport =
