@@ -1,8 +1,10 @@
+
 package com.example.analysis
 
 import com.example.model.Candle
 import com.example.model.CandlestickPattern
 import com.example.model.SignalAction
+import com.example.model.TrendDirection
 
 data class ReversalSignalResult(
     val signal: SignalAction,
@@ -63,33 +65,37 @@ object ReversalSignalEngine {
             pattern == CandlestickPattern.SHOOTING_STAR ||
                 pattern == CandlestickPattern.BEARISH_ENGULFING
 
+        // Cache nullable structures before accessing their price fields.
+        val orderBlock = structure.orderBlock
+        val fvg = structure.fvg
+
         val bullishObReaction =
-            structure.orderBlock?.direction ==
-                com.example.model.TrendDirection.BULLISH &&
-                current.low <= structure.orderBlock.upperPrice &&
-                current.close >= structure.orderBlock.lowerPrice &&
-                !structure.orderBlock.isMitigated
+            orderBlock != null &&
+                orderBlock.direction == TrendDirection.BULLISH &&
+                current.low <= orderBlock.upperPrice &&
+                current.close >= orderBlock.lowerPrice &&
+                !orderBlock.isMitigated
 
         val bearishObReaction =
-            structure.orderBlock?.direction ==
-                com.example.model.TrendDirection.BEARISH &&
-                current.high >= structure.orderBlock.lowerPrice &&
-                current.close <= structure.orderBlock.upperPrice &&
-                !structure.orderBlock.isMitigated
+            orderBlock != null &&
+                orderBlock.direction == TrendDirection.BEARISH &&
+                current.high >= orderBlock.lowerPrice &&
+                current.close <= orderBlock.upperPrice &&
+                !orderBlock.isMitigated
 
         val bullishFvgReaction =
-            structure.fvg?.direction ==
-                com.example.model.TrendDirection.BULLISH &&
-                current.low <= structure.fvg.upperPrice &&
-                current.close >= structure.fvg.lowerPrice &&
-                structure.fvg.isActive
+            fvg != null &&
+                fvg.direction == TrendDirection.BULLISH &&
+                current.low <= fvg.upperPrice &&
+                current.close >= fvg.lowerPrice &&
+                fvg.isActive
 
         val bearishFvgReaction =
-            structure.fvg?.direction ==
-                com.example.model.TrendDirection.BEARISH &&
-                current.high >= structure.fvg.lowerPrice &&
-                current.close <= structure.fvg.upperPrice &&
-                structure.fvg.isActive
+            fvg != null &&
+                fvg.direction == TrendDirection.BEARISH &&
+                current.high >= fvg.lowerPrice &&
+                current.close <= fvg.upperPrice &&
+                fvg.isActive
 
         val bullishBreak =
             structure.structure.contains("BULLISH CHoCH")
@@ -97,11 +103,8 @@ object ReversalSignalEngine {
         val bearishBreak =
             structure.structure.contains("BEARISH CHoCH")
 
-        val bullishRejection =
-            bullishWick || bullishPattern
-
-        val bearishRejection =
-            bearishWick || bearishPattern
+        val bullishRejection = bullishWick || bullishPattern
+        val bearishRejection = bearishWick || bearishPattern
 
         val bullishEarlyPoints =
             (if (bullishSweep) 2 else 0) +
