@@ -175,7 +175,8 @@ object SignalConfirmationEngine {
         val unreliableData =
             mode == AnalyzerMode.OCR_FALLBACK ||
                 ocrReading.usedFallback ||
-                candles.size < MIN_REQUIRED_CANDLES ||
+                (mode != AnalyzerMode.SAMPLE_SCENARIO &&
+    candles.size < MIN_REQUIRED_CANDLES) ||
                 (
                     priceIsNormalizedFallback &&
                         mode != AnalyzerMode.SAMPLE_SCENARIO
