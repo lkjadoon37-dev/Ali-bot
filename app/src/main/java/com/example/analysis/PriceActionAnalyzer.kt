@@ -55,17 +55,17 @@ object PriceActionAnalyzer {
         }
 
         if (
-            cur.lowerWickRatio >= 0.45 &&
-            cur.upperWickRatio <= 0.28 &&
-            cur.lowerWick >= cur.bodySize * 1.35
+            cur.lowerWickRatio >= 0.35 &&
+            cur.upperWickRatio <= 0.35 &&
+            cur.lowerWick >= cur.bodySize * 1.15
         ) {
             return CandlestickPattern.HAMMER
         }
 
         if (
-            cur.upperWickRatio >= 0.45 &&
-            cur.lowerWickRatio <= 0.28 &&
-            cur.upperWick >= cur.bodySize * 1.35
+            cur.upperWickRatio >= 0.35 &&
+            cur.lowerWickRatio <= 0.35 &&
+            cur.upperWick >= cur.bodySize * 1.15
         ) {
             return CandlestickPattern.SHOOTING_STAR
         }
@@ -107,8 +107,8 @@ object PriceActionAnalyzer {
             )
         }
 
+        val recent = candles.takeLast(3)
         val cur = candles.last()
-        val prev = candles.getOrNull(candles.lastIndex - 1) ?: cur
 
         val safeAtr = if (atr.isFinite() && atr > 0.0) {
             atr
@@ -118,12 +118,6 @@ object PriceActionAnalyzer {
 
         val proximityTolerance =
             (safeAtr * 1.35).coerceAtLeast(abs(cur.close) * 0.0005)
-
-        val bestLowerRatio =
-            maxOf(cur.lowerWickRatio, prev.lowerWickRatio)
-
-        val bestUpperRatio =
-            maxOf(cur.upperWickRatio, prev.upperWickRatio)
 
         val supportCandidates = listOfNotNull(
             srSummary.immediateSupport,
@@ -135,63 +129,118 @@ object PriceActionAnalyzer {
             srSummary.strongResistance
         )
 
-        val nearSupport: PriceZone? =
-            supportCandidates.minByOrNull {
-                abs(cur.low - it.price)
+        fun nearestSupport(candle: Candle): PriceZone? {
+            return supportCandidates.minByOrNull {
+                abs(candle.low - it.price)
             }?.takeIf { zone ->
-                abs(cur.low - zone.price) <= proximityTolerance ||
-                    abs(prev.low - zone.price) <= proximityTolerance ||
+                abs(candle.low - zone.price) <= proximityTolerance ||
                     (
-                        cur.low <= zone.price &&
-                            cur.close >= zone.price - proximityTolerance * 0.5
+                        candle.low <= zone.price &&
+                            candle.close >= zone.price - proximityTolerance * 0.5
                     )
             }
+        }
 
-        val nearResistance: PriceZone? =
-            resistanceCandidates.minByOrNull {
-                abs(cur.high - it.price)
+        fun nearestResistance(candle: Candle): PriceZone? {
+            return resistanceCandidates.minByOrNull {
+                abs(candle.high - it.price)
             }?.takeIf { zone ->
-                abs(cur.high - zone.price) <= proximityTolerance ||
-                    abs(prev.high - zone.price) <= proximityTolerance ||
+                abs(candle.high - zone.price) <= proximityTolerance ||
                     (
-                        cur.high >= zone.price &&
-                            cur.close <= zone.price + proximityTolerance * 0.5
+                        candle.high >= zone.price &&
+                            candle.close <= zone.price + proximityTolerance * 0.5
                     )
             }
+        }
 
-        val lowerRecovered =
-            cur.close >= cur.open - cur.totalRange * 0.18
+        fun validBullishRejection(candle: Candle): Boolean {
+            val ratio = candle.lowerWickRatio
+            val range = candle.totalRange
 
-        val upperRejected =
-            cur.close <= cur.open + cur.totalRange * 0.18
+            if (!ratio.isFinite() || !range.isFinite() || range <= 0.0) {
+                return false
+            }
 
-        val bullishLowerWick =
-            bestLowerRatio >= 0.32 &&
-                lowerRecovered &&
-                (nearSupport != null || bestLowerRatio >= 0.45)
+            val recovered =
+                candle.close >= candle.low + range * 0.55
 
-        val bearishUpperWick =
-            bestUpperRatio >= 0.32 &&
-                upperRejected &&
-                (nearResistance != null || bestUpperRatio >= 0.45)
+            val wickDominates =
+                candle.lowerWick >= candle.bodySize * 1.05
+
+            return ratio >= 0.30 &&
+                recovered &&
+                wickDominates
+        }
+
+        fun validBearishRejection(candle: Candle): Boolean {
+            val ratio = candle.upperWickRatio
+            val range = candle.totalRange
+
+            if (!ratio.isFinite() || !range.isFinite() || range <= 0.0) {
+                return false
+            }
+
+            val rejected =
+                candle.close <= candle.low + range * 0.45
+
+            val wickDominates =
+                candle.upperWick >= candle.bodySize * 1.05
+
+            return ratio >= 0.30 &&
+                rejected &&
+                wickDominates
+        }
+
+        val bullishCandle = recent
+            .filter { validBullishRejection(it) }
+            .maxByOrNull { it.lowerWickRatio }
+
+        val bearishCandle = recent
+            .filter { validBearishRejection(it) }
+            .maxByOrNull { it.upperWickRatio }
+
+        val bestLowerRatio = recent
+            .maxOfOrNull { it.lowerWickRatio.coerceIn(0.0, 1.0) }
+            ?: 0.0
+
+        val bestUpperRatio = recent
+            .maxOfOrNull { it.upperWickRatio.coerceIn(0.0, 1.0) }
+            ?: 0.0
+
+        val nearSupport = bullishCandle?.let {
+            nearestSupport(it)
+        } ?: nearestSupport(cur)
+
+        val nearResistance = bearishCandle?.let {
+            nearestResistance(it)
+        } ?: nearestResistance(cur)
+
+        val bullishLowerWick = bullishCandle != null
+        val bearishUpperWick = bearishCandle != null
+
+        val bullishRatio =
+            bullishCandle?.lowerWickRatio ?: 0.0
+
+        val bearishRatio =
+            bearishCandle?.upperWickRatio ?: 0.0
 
         val status = when {
             bullishLowerWick && nearSupport != null ->
-                "Bullish lower-wick rejection at ${nearSupport.strength.label} Support (${(bestLowerRatio * 100).toInt()}%)"
+                "Bullish rejection at ${nearSupport.strength.label} Support (${(bullishRatio * 100).toInt()}%)"
 
             bearishUpperWick && nearResistance != null ->
-                "Bearish upper-wick rejection at ${nearResistance.strength.label} Resistance (${(bestUpperRatio * 100).toInt()}%)"
+                "Bearish rejection at ${nearResistance.strength.label} Resistance (${(bearishRatio * 100).toInt()}%)"
 
             bullishLowerWick ->
-                "Bullish lower-wick rejection (${(bestLowerRatio * 100).toInt()}%)"
+                "Bullish lower-wick rejection (${(bullishRatio * 100).toInt()}%)"
 
             bearishUpperWick ->
-                "Bearish upper-wick rejection (${(bestUpperRatio * 100).toInt()}%)"
+                "Bearish upper-wick rejection (${(bearishRatio * 100).toInt()}%)"
 
-            bestLowerRatio >= 0.30 ->
+            bestLowerRatio >= 0.25 ->
                 "Lower wick forming (${(bestLowerRatio * 100).toInt()}%)"
 
-            bestUpperRatio >= 0.30 ->
+            bestUpperRatio >= 0.25 ->
                 "Upper wick forming (${(bestUpperRatio * 100).toInt()}%)"
 
             else ->
@@ -339,7 +388,6 @@ object PriceActionAnalyzer {
         }
 
         val recent = candles.takeLast(6)
-
         val currentPrice = recent.last().close
 
         if (!currentPrice.isFinite()) {
