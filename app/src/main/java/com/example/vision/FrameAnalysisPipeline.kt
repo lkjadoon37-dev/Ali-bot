@@ -317,14 +317,7 @@ class FrameAnalysisPipeline(
                 return@mapNotNull null
             }
 
-            val safeVolume = candle.volume.takeIf {
-                it.isFinite() && it > 0.0
-            } ?: 1.0
-
-            candle.copy(
-                index = 0,
-                volume = safeVolume
-            )
+            candle.copy(index = 0)
         }.mapIndexed { index, candle ->
             candle.copy(index = index)
         }
@@ -346,8 +339,7 @@ class FrameAnalysisPipeline(
                 open = safeAnchor,
                 high = safeAnchor + step,
                 low = (safeAnchor - step).coerceAtLeast(0.000001),
-                close = safeAnchor,
-                volume = 1.0
+                close = safeAnchor
             )
         }
     }
