@@ -14,7 +14,7 @@ import kotlin.math.abs
 object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 65
-    private const val MIN_REQUIRED_CANDLES = 12
+    private const val MIN_REQUIRED_CANDLES = 50
     private const val ROLLOVER_DETECT_MAX_SECONDS = 10
     private const val NEW_CANDLE_MIN_SECONDS = 50
 
@@ -46,8 +46,6 @@ object SignalConfirmationEngine {
         val previousSeconds = lastSeenSeconds
         lastSeenSeconds = seconds
 
-        // Startup is never a signal point.
-        // Wait until a real M1 rollover is observed.
         if (previousSeconds == null) {
             return Pair(false, "Waiting for current candle to close")
         }
@@ -76,22 +74,14 @@ object SignalConfirmationEngine {
 
         val cleaned = raw.trim()
 
-        val mmSsMatch = Regex("""^00:([0-5]\d)$""")
-            .matchEntire(cleaned)
-
+        val mmSsMatch = Regex("""^00:([0-5]\d)$""").matchEntire(cleaned)
         if (mmSsMatch != null) {
-            return mmSsMatch.groupValues[1]
-                .toIntOrNull()
-                ?.takeIf { it in 0..59 }
+            return mmSsMatch.groupValues[1].toIntOrNull()?.takeIf { it in 0..59 }
         }
 
-        val secondsMatch = Regex("""^([0-5]?\d)\s*[sS]$""")
-            .matchEntire(cleaned)
-
+        val secondsMatch = Regex("""^([0-5]?\d)\s*[sS]$""").matchEntire(cleaned)
         if (secondsMatch != null) {
-            return secondsMatch.groupValues[1]
-                .toIntOrNull()
-                ?.takeIf { it in 0..59 }
+            return secondsMatch.groupValues[1].toIntOrNull()?.takeIf { it in 0..59 }
         }
 
         return null
@@ -139,8 +129,6 @@ object SignalConfirmationEngine {
             atr = indicators.atr,
         )
 
-        // SMART MONEY CONCEPTS
-        // All SMC calculations use extracted screen candles.
         val smartMoney = SmartMoneyAnalyzer.analyze(candles)
 
         val smcBullConfirmed =
@@ -176,15 +164,15 @@ object SignalConfirmationEngine {
             indicators.previousEma9 <= indicators.previousEma21 &&
                 indicators.currentEma9 > indicators.currentEma21
 
+        val freshBearCross =
+            indicators.previousEma9 >= indicators.previousEma21 &&
+                indicators.currentEma9 < indicators.currentEma21
+
         val emaBullAligned =
             indicators.currentEma9 > indicators.currentEma21 &&
                 indicators.currentEma9 > indicators.previousEma9 &&
                 indicators.currentEma21 >= indicators.previousEma21 &&
                 lastCandle.close > indicators.currentEma21
-
-        val freshBearCross =
-            indicators.previousEma9 >= indicators.previousEma21 &&
-                indicators.currentEma9 < indicators.currentEma21
 
         val emaBearAligned =
             indicators.currentEma9 < indicators.currentEma21 &&
@@ -206,55 +194,52 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 3. BOLLINGER BANDS
-        val bb = indicators.bollinger
+        // 3. EMA 50 TREND FILTER
+        val ema50Bull =
+            lastCandle.close > indicators.currentEma50 &&
+                indicators.currentEma50 >= indicators.previousEma50
 
-        val previousBbMiddle =
-            indicators.bbMiddleSeries.getOrElse(candles.lastIndex - 1) {
-                bb.middle
-            }
+        val ema50Bear =
+            lastCandle.close < indicators.currentEma50 &&
+                indicators.currentEma50 <= indicators.previousEma50
 
-        val reclaimedMidUp =
-            prevCandle.close <= previousBbMiddle &&
-                lastCandle.close > bb.middle
+        val ema50ScoreBull = if (ema50Bull) 10 else 0
+        val ema50ScoreBear = if (ema50Bear) 10 else 0
 
-        val holdingAboveMid =
-            lastCandle.close > bb.middle &&
-                bb.percentB in 0.48..0.88
+        // 4. RSI 14
+        val rsi = indicators.rsi14
 
-        val bouncedLowerBand =
-            lastCandle.low <= bb.lower * 1.0005 &&
-                lastCandle.close > bb.lower &&
-                lastCandle.isBullish
+        val rsiBull =
+            rsi >= 50.0 && rsi <= 70.0
 
-        val brokeMidDown =
-            prevCandle.close >= previousBbMiddle &&
-                lastCandle.close < bb.middle
+        val rsiBear =
+            rsi >= 30.0 && rsi < 50.0
 
-        val holdingBelowMid =
-            lastCandle.close < bb.middle &&
-                bb.percentB in 0.12..0.52
-
-        val rejectedUpperBand =
-            lastCandle.high >= bb.upper * 0.9995 &&
-                lastCandle.close < bb.upper &&
-                !lastCandle.isBullish
-
-        val bbScoreBull = when {
-            reclaimedMidUp || bouncedLowerBand -> 15
-            holdingAboveMid -> 12
-            lastCandle.close > bb.middle -> 7
+        val rsiScoreBull = when {
+            rsi in 55.0..65.0 -> 10
+            rsiBull -> 7
             else -> 0
         }
 
-        val bbScoreBear = when {
-            brokeMidDown || rejectedUpperBand -> 15
-            holdingBelowMid -> 12
-            lastCandle.close < bb.middle -> 7
+        val rsiScoreBear = when {
+            rsi in 35.0..45.0 -> 10
+            rsiBear -> 7
             else -> 0
         }
 
-        // 4. SUPPORT / RESISTANCE
+        // 5. MACD 12 / 26 / 9
+        val macdBull =
+            indicators.macdLine > indicators.macdSignal &&
+                indicators.macdHistogram > 0.0
+
+        val macdBear =
+            indicators.macdLine < indicators.macdSignal &&
+                indicators.macdHistogram < 0.0
+
+        val macdScoreBull = if (macdBull) 10 else 0
+        val macdScoreBear = if (macdBear) 10 else 0
+
+        // 6. SUPPORT / RESISTANCE
         val srScoreBull = when {
             wickRejection.hasBullishLowerWick &&
                 wickRejection.nearSupportZone != null -> 20
@@ -277,7 +262,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 5. CANDLESTICK PATTERN
+        // 7. CANDLESTICK PATTERN
         val patternScoreBull = when (pattern) {
             CandlestickPattern.HAMMER,
             CandlestickPattern.BULLISH_ENGULFING -> 12
@@ -302,17 +287,7 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        // 6. VOLUME
-        val volumeConfirmed = indicators.volumeRatio >= 1.15
-
-        val volumeScore = when {
-            indicators.volumeRatio >= 1.35 -> 10
-            indicators.volumeRatio >= 1.15 -> 8
-            indicators.volumeRatio >= 0.95 -> 4
-            else -> 0
-        }
-
-        // 7. OCR CLARITY
+        // 8. OCR CLARITY
         val ocrPoints =
             (ocrReading.ocrClarityScore * 8.0).toInt().coerceIn(0, 8)
 
@@ -320,22 +295,25 @@ object SignalConfirmationEngine {
             ocrReading.ocrClarityScore >= 0.55 &&
                 !ocrReading.usedFallback
 
+        // TOTAL SCORE: 105 MAXIMUM
         val bullTotalRaw =
             trendScoreBull +
                 emaScoreBull +
-                bbScoreBull +
+                ema50ScoreBull +
+                rsiScoreBull +
+                macdScoreBull +
                 srScoreBull +
                 patternScoreBull +
-                (if (lastCandle.isBullish) volumeScore else 0) +
                 ocrPoints
 
         val bearTotalRaw =
             trendScoreBear +
                 emaScoreBear +
-                bbScoreBear +
+                ema50ScoreBear +
+                rsiScoreBear +
+                macdScoreBear +
                 srScoreBear +
                 patternScoreBear +
-                (if (!lastCandle.isBullish) volumeScore else 0) +
                 ocrPoints
 
         val isBullCandidate = bullTotalRaw >= bearTotalRaw
@@ -350,10 +328,14 @@ object SignalConfirmationEngine {
             trend == TrendDirection.SIDEWAYS &&
                 pattern == CandlestickPattern.DOJI_INDECISION
 
-        val isSqueezeChop =
-            bb.bandwidthRatio < 0.00055 &&
-                abs(indicators.currentEma9 - indicators.currentEma21) <
-                indicators.atr * 0.15
+        val emaSpread = abs(
+            indicators.currentEma9 - indicators.currentEma21
+        )
+
+        val isEmaChop =
+            indicators.atr > 0.0 &&
+                emaSpread < indicators.atr * 0.15 &&
+                trend == TrendDirection.SIDEWAYS
 
         val hasDirectionConflict =
             opposingRaw >= 40 &&
@@ -362,7 +344,7 @@ object SignalConfirmationEngine {
         val cappedConfidence = when {
             unreliableData -> minOf(dominantRaw, 60)
             !ocrClear -> minOf(dominantRaw, 60)
-            isChoppyOrDoji || isSqueezeChop -> minOf(dominantRaw, 58)
+            isChoppyOrDoji || isEmaChop -> minOf(dominantRaw, 58)
             hasDirectionConflict -> minOf(dominantRaw, 62)
             else -> dominantRaw.coerceIn(0, 100)
         }
@@ -373,7 +355,7 @@ object SignalConfirmationEngine {
             timeframeLabel = ocrReading.timeframeLabel,
         )
 
-        // CALL / PUT REQUIRE SMC DIRECTION CONFIRMATION
+        // CALL / PUT REQUIRE TREND, EMA, RSI, MACD AND SMC ALIGNMENT
         val rawCandidateSignal = when {
             cappedConfidence < THRESHOLD_PERCENT ->
                 SignalAction.WAIT
@@ -381,12 +363,18 @@ object SignalConfirmationEngine {
             isBullCandidate &&
                 (trendBullish || srScoreBull >= 12) &&
                 emaScoreBull >= 9 &&
+                ema50Bull &&
+                rsiBull &&
+                macdBull &&
                 smcBullConfirmed ->
                 SignalAction.CALL
 
             !isBullCandidate &&
                 (trendBearish || srScoreBear >= 12) &&
                 emaScoreBear >= 9 &&
+                ema50Bear &&
+                rsiBear &&
+                macdBear &&
                 smcBearConfirmed ->
                 SignalAction.PUT
 
@@ -412,57 +400,124 @@ object SignalConfirmationEngine {
             }"
         } ?: ""
 
-        val criteriaList = buildCriteriaList(
-            isBullCandidate = isBullCandidate,
-            trend = trend,
-            trendScore = if (isBullCandidate) trendScoreBull else trendScoreBear,
-            emaScore = if (isBullCandidate) emaScoreBull else emaScoreBear,
-            ema9 = indicators.currentEma9,
-            ema21 = indicators.currentEma21,
-            freshCross = if (isBullCandidate) freshBullCross else freshBearCross,
-            bbScore = if (isBullCandidate) bbScoreBull else bbScoreBear,
-            bbMid = bb.middle,
-            lastClose = lastCandle.close,
-            srScore = if (isBullCandidate) srScoreBull else srScoreBear,
-            wickSummary = wickRejection.statusSummary,
-            pattern = pattern,
-            patternScore =
-                if (isBullCandidate) patternScoreBull else patternScoreBear,
-            volumeRatio = indicators.volumeRatio,
-            volumeScore =
-                if (
-                    (isBullCandidate && lastCandle.isBullish) ||
-                    (!isBullCandidate && !lastCandle.isBullish)
-                ) volumeScore else 0,
-            volumeConfirmed = volumeConfirmed,
-            ocrClarity = ocrReading.ocrClarityScore,
-            ocrPoints = ocrPoints,
-        ) + CriterionEvaluation(
-            name = "SMC: BOS / CHoCH / Sweep / FVG / Order Block",
-            detail =
-                "${smartMoney.structure} | ${smartMoney.liquiditySweep} | " +
-                    "FVG: ${smartMoney.fvg?.direction?.name ?: "NONE"} | " +
-                    "OB: ${smartMoney.orderBlock?.direction?.name ?: "NONE"}",
-            scoreEarned = maxOf(
-                smartMoney.bullishPoints,
-                smartMoney.bearishPoints,
-            ).coerceAtMost(5),
-            maxScore = 5,
-            passed = smcBullConfirmed || smcBearConfirmed,
-            bullishAligned = smcBullConfirmed,
-            bearishAligned = smcBearConfirmed,
+        val criteriaList = listOf(
+            CriterionEvaluation(
+                name = "Trend Structure",
+                detail = "${trend.label} structure detected",
+                scoreEarned = if (isBullCandidate) trendScoreBull else trendScoreBear,
+                maxScore = 15,
+                passed = if (isBullCandidate) trendBullish else trendBearish,
+                bullishAligned = trendBullish,
+                bearishAligned = trendBearish,
+            ),
+            CriterionEvaluation(
+                name = "EMA 9 / EMA 21",
+                detail = when {
+                    freshBullCross -> "Fresh bullish EMA 9/21 crossover"
+                    freshBearCross -> "Fresh bearish EMA 9/21 crossover"
+                    indicators.currentEma9 > indicators.currentEma21 ->
+                        "EMA 9 above EMA 21"
+                    else -> "EMA 9 below EMA 21"
+                },
+                scoreEarned = if (isBullCandidate) emaScoreBull else emaScoreBear,
+                maxScore = 20,
+                passed = if (isBullCandidate) emaBullAligned else emaBearAligned,
+                bullishAligned = emaBullAligned,
+                bearishAligned = emaBearAligned,
+            ),
+            CriterionEvaluation(
+                name = "EMA 50 Trend Filter",
+                detail = if (ema50Bull) {
+                    "Price above rising EMA 50"
+                } else if (ema50Bear) {
+                    "Price below falling EMA 50"
+                } else {
+                    "EMA 50 trend not confirmed"
+                },
+                scoreEarned = if (isBullCandidate) ema50ScoreBull else ema50ScoreBear,
+                maxScore = 10,
+                passed = if (isBullCandidate) ema50Bull else ema50Bear,
+                bullishAligned = ema50Bull,
+                bearishAligned = ema50Bear,
+            ),
+            CriterionEvaluation(
+                name = "RSI 14",
+                detail = String.format("RSI %.1f", rsi),
+                scoreEarned = if (isBullCandidate) rsiScoreBull else rsiScoreBear,
+                maxScore = 10,
+                passed = if (isBullCandidate) rsiBull else rsiBear,
+                bullishAligned = rsiBull,
+                bearishAligned = rsiBear,
+            ),
+            CriterionEvaluation(
+                name = "MACD 12/26/9",
+                detail = if (macdBull) {
+                    "MACD bullish; histogram positive"
+                } else if (macdBear) {
+                    "MACD bearish; histogram negative"
+                } else {
+                    "MACD direction not confirmed"
+                },
+                scoreEarned = if (isBullCandidate) macdScoreBull else macdScoreBear,
+                maxScore = 10,
+                passed = if (isBullCandidate) macdBull else macdBear,
+                bullishAligned = macdBull,
+                bearishAligned = macdBear,
+            ),
+            CriterionEvaluation(
+                name = "S/R Zone & Wick Rejection",
+                detail = wickRejection.statusSummary,
+                scoreEarned = if (isBullCandidate) srScoreBull else srScoreBear,
+                maxScore = 20,
+                passed = if (isBullCandidate) srScoreBull >= 12 else srScoreBear >= 12,
+                bullishAligned = srScoreBull >= 12,
+                bearishAligned = srScoreBear >= 12,
+            ),
+            CriterionEvaluation(
+                name = "Candlestick Pattern",
+                detail = pattern.displayName,
+                scoreEarned = if (isBullCandidate) patternScoreBull else patternScoreBear,
+                maxScore = 12,
+                passed = if (isBullCandidate) patternScoreBull >= 9 else patternScoreBear >= 9,
+                bullishAligned = pattern.bias == TrendDirection.BULLISH,
+                bearishAligned = pattern.bias == TrendDirection.BEARISH,
+            ),
+            CriterionEvaluation(
+                name = "OCR & Vision Clarity",
+                detail = "Frame read clarity ${(ocrReading.ocrClarityScore * 100).toInt()}%",
+                scoreEarned = ocrPoints,
+                maxScore = 8,
+                passed = ocrClear,
+                bullishAligned = ocrClear,
+                bearishAligned = ocrClear,
+            ),
+            CriterionEvaluation(
+                name = "SMC: BOS / CHoCH / Sweep / FVG / Order Block",
+                detail =
+                    "${smartMoney.structure} | ${smartMoney.liquiditySweep} | " +
+                        "FVG: ${smartMoney.fvg?.direction?.name ?: "NONE"} | " +
+                        "OB: ${smartMoney.orderBlock?.direction?.name ?: "NONE"}",
+                scoreEarned = maxOf(
+                    smartMoney.bullishPoints,
+                    smartMoney.bearishPoints,
+                ).coerceAtMost(5),
+                maxScore = 5,
+                passed = smcBullConfirmed || smcBearConfirmed,
+                bullishAligned = smcBullConfirmed,
+                bearishAligned = smcBearConfirmed,
+            ),
         )
 
         val summaryText = when (finalSignal) {
             SignalAction.CALL ->
-                "CALL confirmed at $cappedConfidence% (>=65%): Bullish alignment$rejectionTag"
+                "CALL confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.PUT ->
-                "PUT confirmed at $cappedConfidence% (>=65%): Bearish pressure$rejectionTag"
+                "PUT confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
 
             SignalAction.WAIT -> when {
                 unreliableData ->
-                    "WAIT: Unreliable or fallback candle data. Waiting for real screen candles."
+                    "WAIT: Need at least 50 reliable screen candles."
 
                 !ocrClear ->
                     "WAIT ($cappedConfidence%): OCR clarity too low"
@@ -470,20 +525,38 @@ object SignalConfirmationEngine {
                 !windowAllowed ->
                     "WAIT ($cappedConfidence%): $windowReason$rejectionTag"
 
-                isChoppyOrDoji || isSqueezeChop ->
+                isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
 
                 hasDirectionConflict ->
                     "WAIT ($cappedConfidence%): Conflicting signals$rejectionTag"
 
+                isBullCandidate && !ema50Bull ->
+                    "WAIT ($cappedConfidence%): EMA 50 bullish trend not confirmed"
+
+                !isBullCandidate && !ema50Bear ->
+                    "WAIT ($cappedConfidence%): EMA 50 bearish trend not confirmed"
+
+                isBullCandidate && !rsiBull ->
+                    "WAIT ($cappedConfidence%): RSI bullish confirmation missing"
+
+                !isBullCandidate && !rsiBear ->
+                    "WAIT ($cappedConfidence%): RSI bearish confirmation missing"
+
+                isBullCandidate && !macdBull ->
+                    "WAIT ($cappedConfidence%): MACD bullish confirmation missing"
+
+                !isBullCandidate && !macdBear ->
+                    "WAIT ($cappedConfidence%): MACD bearish confirmation missing"
+
                 isBullCandidate && !smcBullConfirmed ->
-                    "WAIT ($cappedConfidence%): Bullish SMC confirmation missing or bearish"
+                    "WAIT ($cappedConfidence%): Bullish SMC confirmation missing"
 
                 !isBullCandidate && !smcBearConfirmed ->
-                    "WAIT ($cappedConfidence%): Bearish SMC confirmation missing or bullish"
+                    "WAIT ($cappedConfidence%): Bearish SMC confirmation missing"
 
                 else ->
-                    "WAIT ($cappedConfidence%): Confirmation below 65%$rejectionTag"
+                    "WAIT ($cappedConfidence%): Full confirmation below 65%$rejectionTag"
             }
         }
 
@@ -508,109 +581,6 @@ object SignalConfirmationEngine {
             criteria = criteriaList,
             decisionSummary = summaryText,
             ocrClarityScore = ocrReading.ocrClarityScore,
-        )
-    }
-
-    private fun buildCriteriaList(
-        isBullCandidate: Boolean,
-        trend: TrendDirection,
-        trendScore: Int,
-        emaScore: Int,
-        ema9: Double,
-        ema21: Double,
-        freshCross: Boolean,
-        bbScore: Int,
-        bbMid: Double,
-        lastClose: Double,
-        srScore: Int,
-        wickSummary: String,
-        pattern: CandlestickPattern,
-        patternScore: Int,
-        volumeRatio: Double,
-        volumeScore: Int,
-        volumeConfirmed: Boolean,
-        ocrClarity: Double,
-        ocrPoints: Int,
-    ): List<CriterionEvaluation> {
-
-        val dirLabel = if (isBullCandidate) "Bullish" else "Bearish"
-
-        return listOf(
-            CriterionEvaluation(
-                name = "Trend Structure",
-                detail = "${trend.label} structure detected",
-                scoreEarned = trendScore,
-                maxScore = 15,
-                passed = trendScore >= 12,
-                bullishAligned = trend == TrendDirection.BULLISH,
-                bearishAligned = trend == TrendDirection.BEARISH,
-            ),
-            CriterionEvaluation(
-                name = "EMA 9 / EMA 21",
-                detail = when {
-                    freshCross -> "Fresh $dirLabel EMA 9/21 crossover confirmed"
-                    ema9 > ema21 -> "EMA 9 above EMA 21"
-                    else -> "EMA 9 below EMA 21"
-                },
-                scoreEarned = emaScore,
-                maxScore = 20,
-                passed = emaScore >= 14,
-                bullishAligned = ema9 > ema21,
-                bearishAligned = ema9 < ema21,
-            ),
-            CriterionEvaluation(
-                name = "Bollinger Middle & Bands",
-                detail = if (lastClose >= bbMid) {
-                    "Price holding/reclaiming above BB middle"
-                } else {
-                    "Price holding/breaking below BB middle"
-                },
-                scoreEarned = bbScore,
-                maxScore = 15,
-                passed = bbScore >= 11,
-                bullishAligned = lastClose >= bbMid,
-                bearishAligned = lastClose < bbMid,
-            ),
-            CriterionEvaluation(
-                name = "S/R Zone & Wick Rejection",
-                detail = wickSummary,
-                scoreEarned = srScore,
-                maxScore = 20,
-                passed = srScore >= 12,
-                bullishAligned = isBullCandidate && srScore >= 12,
-                bearishAligned = !isBullCandidate && srScore >= 12,
-            ),
-            CriterionEvaluation(
-                name = "Candlestick Pattern",
-                detail = pattern.displayName,
-                scoreEarned = patternScore,
-                maxScore = 12,
-                passed = patternScore >= 9,
-                bullishAligned = pattern.bias == TrendDirection.BULLISH,
-                bearishAligned = pattern.bias == TrendDirection.BEARISH,
-            ),
-            CriterionEvaluation(
-                name = "Volume Confirmation",
-                detail = String.format(
-                    "%.2fx avg volume (%s)",
-                    volumeRatio,
-                    if (volumeConfirmed) "Confirmed" else "Weak",
-                ),
-                scoreEarned = volumeScore,
-                maxScore = 10,
-                passed = volumeScore >= 7,
-                bullishAligned = isBullCandidate && volumeConfirmed,
-                bearishAligned = !isBullCandidate && volumeConfirmed,
-            ),
-            CriterionEvaluation(
-                name = "OCR & Vision Clarity",
-                detail = "Frame read clarity ${(ocrClarity * 100).toInt()}%",
-                scoreEarned = ocrPoints,
-                maxScore = 8,
-                passed = ocrClarity >= 0.55,
-                bullishAligned = ocrClarity >= 0.55,
-                bearishAligned = ocrClarity >= 0.55,
-            ),
         )
     }
 }
