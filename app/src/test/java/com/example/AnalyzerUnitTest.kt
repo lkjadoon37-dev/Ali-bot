@@ -20,6 +20,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.roundToInt
 
 class AnalyzerUnitTest {
 
@@ -53,6 +54,12 @@ class AnalyzerUnitTest {
     assertTrue(
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
+    )
+    assertEquals(113, result.criteria.sumOf { it.maxScore })
+    assertEquals(
+      (result.criteria.sumOf { it.scoreEarned } * 100.0 /
+        result.criteria.sumOf { it.maxScore }).roundToInt(),
+      result.confidencePercent
     )
     assertTrue(result.wickRejection.hasBullishLowerWick)
     assertNotNull(
@@ -91,6 +98,12 @@ class AnalyzerUnitTest {
     assertTrue(
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
+    )
+    assertEquals(113, result.criteria.sumOf { it.maxScore })
+    assertEquals(
+      (result.criteria.sumOf { it.scoreEarned } * 100.0 /
+        result.criteria.sumOf { it.maxScore }).roundToInt(),
+      result.confidencePercent
     )
     assertTrue(result.wickRejection.hasBearishUpperWick)
     assertNotNull(
