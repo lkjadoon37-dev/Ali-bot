@@ -173,8 +173,6 @@ class FrameOcrParser {
             .filter { it.isNotBlank() }
             .distinct()
 
-        // PAIR DETECTION
-
         var detectedPair: String? = null
         var isOtc = false
 
@@ -240,9 +238,6 @@ class FrameOcrParser {
             ).containsMatchIn(cleanLastPair)
         }
 
-        // TIMEFRAME DETECTION ONLY
-        // Do not extract countdowns from arbitrary screen text.
-
         val timeframeRegex = Regex(
             """\b(M1|1\s*M(?:IN)?|S5|5\s*S|15\s*S|30\s*S|M5|5\s*M)\b""",
             RegexOption.IGNORE_CASE
@@ -273,8 +268,6 @@ class FrameOcrParser {
                 }
             }
         }
-
-        // PRICE DETECTION
 
         val priceRegex = Regex(
             """(?<!\d)\d{1,6}[.,]\d{2,6}(?!\d)"""
@@ -338,14 +331,13 @@ class FrameOcrParser {
 
         val validScaleTicks = filterMonotonicScale(sortedTicks)
 
-        // ACTIVE BLUE PRICE BADGE DETECTION
-
-        val blueBadgeCandidates = if (
+        // Active badge: supports blue and green Quotex price labels.
+        val badgeCandidates = if (
             sourceBitmap != null &&
             !sourceBitmap.isRecycled
         ) {
             uniqueCandidates.mapNotNull { candidate ->
-                val score = blueBadgeScore(
+                val score = activeBadgeScore(
                     bitmap = sourceBitmap,
                     textBox = candidate.box
                 )
@@ -361,8 +353,8 @@ class FrameOcrParser {
         }
 
         val activePriceCandidate: PriceCandidate? = when {
-            blueBadgeCandidates.isNotEmpty() -> {
-                blueBadgeCandidates
+            badgeCandidates.isNotEmpty() -> {
+                badgeCandidates
                     .maxByOrNull { it.second }
                     ?.first
             }
@@ -381,10 +373,6 @@ class FrameOcrParser {
             ?.takeIf {
                 it.isFinite() && it > 0.0
             }
-
-        // ACTIVE CANDLE COUNTDOWN
-        // Only accept a timer physically next to the active price badge.
-        // All other clock/time labels on screen are ignored.
 
         val countdownRegex = Regex(
             """^(?:[0-5]?\d:[0-5]\d|[0-5]?\d\s*[sS])$"""
@@ -442,11 +430,8 @@ class FrameOcrParser {
                 }
             }
 
-            // If more than one possible timer is found, do not guess.
             matchingTimers.singleOrNull()
         }
-
-        // OCR CLARITY
 
         var clarity = 0.0
 
@@ -499,10 +484,9 @@ class FrameOcrParser {
     }
 
     /**
-     * Checks the pixels surrounding an OCR price label.
-     * Quotex's active price badge is expected to have a blue background.
+     * Detects active price badges with blue or green backgrounds.
      */
-    private fun blueBadgeScore(
+    private fun activeBadgeScore(
         bitmap: Bitmap,
         textBox: Rect,
     ): Double {
@@ -534,7 +518,7 @@ class FrameOcrParser {
             return 0.0
         }
 
-        var bluePixels = 0
+        var badgePixels = 0
         var sampledPixels = 0
 
         val innerLeft = textBox.left.coerceIn(left, right)
@@ -566,8 +550,13 @@ class FrameOcrParser {
                     blue > red * 1.25 &&
                     blue > green * 1.05
 
-                if (isBlue) {
-                    bluePixels++
+                val isGreen =
+                    green >= 90 &&
+                    green > red * 1.15 &&
+                    green > blue * 1.05
+
+                if (isBlue || isGreen) {
+                    badgePixels++
                 }
             }
         }
@@ -576,7 +565,7 @@ class FrameOcrParser {
             return 0.0
         }
 
-        return bluePixels.toDouble() / sampledPixels.toDouble()
+        return badgePixels.toDouble() / sampledPixels.toDouble()
     }
 
     private fun filterMonotonicScale(
