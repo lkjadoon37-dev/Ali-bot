@@ -17,7 +17,7 @@ class FrameAnalysisPipeline(
 ) {
 
     companion object {
-        private const val MIN_LIVE_CANDLES = 12
+        private const val MIN_LIVE_CANDLES = 25
     }
 
     private var lastKnownPair: String? = null
@@ -72,7 +72,6 @@ class FrameAnalysisPipeline(
             mode == AnalyzerMode.LIVE_SCREEN_SCAN ||
                 mode == AnalyzerMode.CAPTURED_FRAME
 
-        // STEP 1: Read the current screen.
         val ocrReading = try {
             ocrParser.parseBitmap(
                 bitmap = bitmap,
@@ -97,7 +96,6 @@ class FrameAnalysisPipeline(
             )
         }
 
-        // STEP 2: Accept only a fresh, valid OCR price.
         val freshOcrPrice = ocrReading.currentPrice?.takeIf {
             it.isFinite() && it > 0.0
         }
@@ -115,7 +113,6 @@ class FrameAnalysisPipeline(
 
                 val previousPair = lastKnownPair
 
-                // Never carry an old pair's price into a new pair.
                 if (
                     previousPair != null &&
                     !previousPair.equals(detectedPair, ignoreCase = true)
@@ -131,8 +128,6 @@ class FrameAnalysisPipeline(
             }
         }
 
-        // Old price is only an extraction hint.
-        // It is never returned as a fresh live price.
         val anchorPrice =
             freshOcrPrice ?: if (isLiveMode) {
                 lastKnownPrice
@@ -140,7 +135,6 @@ class FrameAnalysisPipeline(
                 null
             }
 
-        // STEP 3: Extract real screen candles.
         val visionResult = try {
             visionExtractor.extractCandles(
                 bitmap = bitmap,
@@ -154,7 +148,6 @@ class FrameAnalysisPipeline(
             )
         }
 
-        // Reject invalid OHLC data before analysis.
         val extractedCandles = sanitizeCandles(
             visionResult.candles
         )
@@ -164,7 +157,6 @@ class FrameAnalysisPipeline(
         val candlesToAnalyze: List<Candle>
         var insufficientData = false
 
-        // STEP 4: Select reliable candle data.
         when {
 
             fallbackCandles != null &&
@@ -179,8 +171,8 @@ class FrameAnalysisPipeline(
 
             isLiveMode -> {
 
-                // The rightmost screen candle is still forming.
-                // Analyze only fully completed candles.
+                // آخری کینڈل ابھی بن رہی ہوتی ہے، اسے شامل نہیں کرنا۔
+                // کم از کم 26 ملیں تو آخری نکال کر 25 مکمل کینڈلز استعمال ہوں گی۔
                 if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
                     candlesToAnalyze = extractedCandles.dropLast(1)
                 } else {
@@ -199,7 +191,6 @@ class FrameAnalysisPipeline(
             }
         }
 
-        // STEP 5: Require fresh price and enough live candles.
         val freshPriceMissing =
             isLiveMode && freshOcrPrice == null
 
@@ -242,8 +233,6 @@ class FrameAnalysisPipeline(
             mode
         }
 
-        // STEP 6: Keep the engine safe from empty-list crashes.
-        // This neutral series is never treated as real screen data.
         val evaluationCandles =
             if (candlesToAnalyze.isEmpty()) {
                 buildNeutralFallbackSeries(
@@ -253,8 +242,6 @@ class FrameAnalysisPipeline(
                 candlesToAnalyze
             }
 
-        // STEP 7: Calculate signal.
-        // Missing price or insufficient live candles forces WAIT.
         val result = signalEngine.evaluateFrame(
             candles = evaluationCandles,
             ocrReading = effectiveOcr,
@@ -266,7 +253,6 @@ class FrameAnalysisPipeline(
                     freshPriceMissing
         )
 
-        // STEP 8: Return only the freshly detected live price.
         val cleanedPrice = if (isLiveMode) {
             freshOcrPrice ?: 0.0
         } else {
