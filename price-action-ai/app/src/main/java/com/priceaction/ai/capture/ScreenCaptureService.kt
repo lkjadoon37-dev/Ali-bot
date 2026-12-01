@@ -29,7 +29,7 @@ import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.IntrabarPressureTracker
 class ScreenCaptureService:Service(){
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null;private var thread:HandlerThread?=null
- private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker()
+ private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker();private val qualityGate=CandleDataQualityGate()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   createChannel();startForeground(71,notification("Screen analysis is active"));createHud()
@@ -57,7 +57,7 @@ class ScreenCaptureService:Service(){
     try{
      val candles=sampler.sample(chart);val now=System.currentTimeMillis()/60000L;val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
      if(lastDeviceMinute==-1L){lastDeviceMinute=now;if(candles.isNotEmpty())pressureTracker.update(candles.last())} else if(now!=lastDeviceMinute){
-      if(candles.size>=2){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
+      if(qualityGate.validate(candles).valid){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
        val top=prefsNow.getString("calibration_top","")?.toDoubleOrNull()
        val bottom=prefsNow.getString("calibration_bottom","")?.toDoubleOrNull()
        val step=prefsNow.getString("calibration_step","0.005")?.toDoubleOrNull()?:0.005
@@ -70,7 +70,7 @@ class ScreenCaptureService:Service(){
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null,pressure)
        prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
        updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType)
-      }else {prefs.edit().putString("direction","WAIT").putString("reasons","Not enough candles at minute boundary").putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  NOT ENOUGH CANDLES")}
+      }else {val quality=qualityGate.validate(candles);prefs.edit().putString("direction","WAIT").putString("reasons",quality.reason+" • Signal blocked by data-quality gate").putString("dataQuality",quality.reason).putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  "+quality.reason)}
       lastDeviceMinute=now
       pressureTracker.reset();if(candles.isNotEmpty())pressureTracker.update(candles.last())
      } else if(candles.isNotEmpty()) {
