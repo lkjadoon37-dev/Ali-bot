@@ -391,8 +391,11 @@ class ScreenAnalyzerService : Service() {
         @Suppress("DEPRECATION")
         windowManager?.defaultDisplay?.getRealMetrics(metrics)
 
-        val width = (metrics.widthPixels / 2).coerceAtLeast(360)
-        val height = (metrics.heightPixels / 2).coerceAtLeast(640)
+        // Keep the phone's native capture resolution for OCR. Half-resolution
+        // frames make the Quotex timer and right-side price labels too small
+        // for reliable ML Kit recognition on high-density Android displays.
+        val width = metrics.widthPixels.coerceAtLeast(360)
+        val height = metrics.heightPixels.coerceAtLeast(640)
         val density = metrics.densityDpi
 
         val thread = HandlerThread(
