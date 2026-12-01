@@ -1,19 +1,23 @@
 # Price Action AI
 
-A standalone Android APK project, isolated from the Ali-bot analyzer by using a separate Git branch and a separate Gradle project directory.
+Standalone Android APK project under `price-action-ai/`; the existing Ali-bot analyzer is kept separate.
 
-## Scope
-- Candle anatomy and OHLC-derived pressure estimates
-- Candle rejection and engulfing
-- One-sided momentum / Marubozu-like candles
-- Optional round-number reactions (only with real-price calibration)
-- CALL / PUT / WAIT decision engine
-- User-approved Android MediaProjection capture
+## Price Action scope
+- Candle anatomy, rejection, engulfing and one-sided momentum
+- Repeated horizontal support/resistance reaction levels
+- Break-and-retest detection
+- Simple trendline reaction from recent swing points
+- Tight candle-cluster breakout detection
+- Consecutive-candle reaction confirmation
+- Optional round-number reactions after calibration
+- CALL / PUT / WAIT output from price-only scoring
+- Android MediaProjection screen capture
 
-## Important first-build limitations
-The first screen sampler detects common red/green candle pixels and converts them to normalized relative OHLC. It does not read a broker's actual traded volume or real quote prices. Consequently, round-number logic is implemented in the analysis engine but is not activated by screen sampling until real price-scale calibration/OCR is added. The displayed signal is a research prototype, not a validated trading edge.
+No EMA, RSI, MACD, Stochastic, SMC, volume or broker order-flow scores are used.
+
+## Scanner limitations
+The current pixel sampler estimates relative candle OHLC from red/green pixels in a fixed chart region. It does not yet OCR the broker's right-side price-axis labels or live quote, and it cannot guarantee exact candle timestamps across all Quotex layouts. Automatic multi-tick price-axis OCR, pixel-to-price calibration, and a strict candle-data quality gate remain required before signals can be considered reliable. Manual top/bottom chart-price calibration remains a prototype fallback.
 
 ## Build
 From this folder: `gradle testDebugUnitTest assembleDebug`.
-
-GitHub Actions builds and uploads `price-action-ai-debug-apk`.
+GitHub Actions workflow: `.github/workflows/price-action-ai.yml`.
