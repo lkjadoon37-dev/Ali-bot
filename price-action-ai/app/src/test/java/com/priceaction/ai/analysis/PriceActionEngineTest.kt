@@ -11,24 +11,59 @@ class PriceActionEngineTest {
 
     @Test fun bullishOneSidedCandleCalls() {
         val s = engine.analyze(Candle(1.1000,1.1060,1.0998,1.1058), emptyList())
-        assertEquals(Direction.CALL,s.direction); assertTrue(s.candleType.contains("BULLISH"))
+        assertEquals(Direction.CALL,s.direction)
+        assertTrue(s.candleType.contains("BULLISH"))
+        assertTrue("Confidence must not claim 80s probability", s.confidence <= 75)
     }
+
     @Test fun bearishOneSidedCandlePuts() {
         val s=engine.analyze(Candle(1.1060,1.1062,1.0998,1.1000),emptyList())
         assertEquals(Direction.PUT,s.direction)
+        assertTrue(s.confidence <= 75)
     }
+
     @Test fun neutralDojiWaits() {
         val s=engine.analyze(Candle(1.1000,1.1010,1.0990,1.10005),emptyList())
         assertEquals(Direction.WAIT,s.direction)
     }
+
     @Test fun lowerWickRejectionCalls() {
         val s=engine.analyze(Candle(1.1010,1.1020,1.0950,1.1015),emptyList())
         assertEquals(Direction.CALL,s.direction)
     }
+
     @Test fun upperWickRejectionPuts() {
         val s=engine.analyze(Candle(1.0990,1.1050,1.0980,1.0985),emptyList())
         assertEquals(Direction.PUT,s.direction)
     }
+
+    @Test fun bullishTrendBlocksUnconfirmedPut() {
+        val rising = listOf(
+            Candle(1.1000,1.1020,1.0995,1.1015),
+            Candle(1.1015,1.1030,1.1010,1.1025),
+            Candle(1.1025,1.1040,1.1020,1.1035),
+            Candle(1.1035,1.1050,1.1030,1.1045),
+            Candle(1.1045,1.1060,1.1040,1.1055)
+        )
+        val weakRed = Candle(1.1055,1.1058,1.1048,1.1050)
+        val s = engine.analyze(weakRed, rising)
+        assertEquals(Direction.WAIT, s.direction)
+        assertTrue(s.reasons.any { it.contains("PUT blocked") })
+    }
+
+    @Test fun confirmedBearishEngulfingCanReverseBullishTrend() {
+        val rising = listOf(
+            Candle(1.1000,1.1020,1.0995,1.1015),
+            Candle(1.1015,1.1030,1.1010,1.1025),
+            Candle(1.1025,1.1040,1.1020,1.1035),
+            Candle(1.1035,1.1050,1.1030,1.1045),
+            Candle(1.1045,1.1060,1.1040,1.1055)
+        )
+        val engulf = Candle(1.1058,1.1060,1.1038,1.1040)
+        val s = engine.analyze(engulf, rising)
+        assertEquals(Direction.PUT, s.direction)
+    }
+
     @Test fun contextAnalyzerDetectsConsecutiveReactionConfirmation() {
         val history=listOf(
             Candle(1.100,1.103,1.099,1.102),
