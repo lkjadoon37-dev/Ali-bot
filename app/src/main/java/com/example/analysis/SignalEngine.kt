@@ -61,40 +61,36 @@ class SignalEngine {
         val smc = SmartMoneySignalEngine.analyze(candles)
         val reversal = ReversalSignalEngine.analyze(candles)
 
-        // Live engines share the same minimum data-quality gate, but retain
-        // their own independent scores and analysis outputs.
+        // SMC and reversal engines use their own 12-candle minimum.
+        // Do not block analysis based on the candle countdown: OCR may miss
+        // the timer, and a low timer value does not make valid OHLC data invalid.
         val unreliableLiveInput =
             mode != AnalyzerMode.SAMPLE_SCENARIO &&
                 (
                     mode == AnalyzerMode.OCR_FALLBACK ||
-                        candles.size < 25 ||
+                        candles.count { candle ->
+                            candle.open.isFinite() &&
+                                candle.high.isFinite() &&
+                                candle.low.isFinite() &&
+                                candle.close.isFinite() &&
+                                candle.low > 0.0 &&
+                                candle.high >= candle.low &&
+                                candle.open in candle.low..candle.high &&
+                                candle.close in candle.low..candle.high
+                        } < 12 ||
                         priceIsNormalizedFallback
                     )
 
-        val countdownSeconds = parseCountdownSeconds(ocrReading.candleCountdown)
-        val liveCountdownBlocked =
-            mode != AnalyzerMode.SAMPLE_SCENARIO &&
-                (countdownSeconds == null || countdownSeconds < 32)
-
-        val smcSignal = when {
-            unreliableLiveInput || liveCountdownBlocked -> SignalAction.WAIT
-            else -> smc.signal
-        }
-        val smcSummary = when {
-            unreliableLiveInput ->
-                "SMC WAIT: Need at least 25 reliable closed screen candles."
-            liveCountdownBlocked ->
-                "SMC WAIT: Candle timer is missing or below 32 seconds; wait for the next M1 candle."
-            else -> smc.decisionSummary
-        }
-        val smcConfidence = if (unreliableLiveInput || liveCountdownBlocked) {
-            0
+        val smcSignal = if (unreliableLiveInput) SignalAction.WAIT else smc.signal
+        val smcSummary = if (unreliableLiveInput) {
+            "SMC WAIT: Need at least 12 reliable candles with real price scale."
         } else {
-            smc.confidencePercent
+            smc.decisionSummary
         }
+        val smcConfidence = if (unreliableLiveInput) 0 else smc.confidencePercent
         val reversalSignal = if (unreliableLiveInput) SignalAction.WAIT else reversal.signal
         val reversalSummary = if (unreliableLiveInput) {
-            "Reversal WAIT: Need at least 25 reliable closed screen candles."
+            "Reversal WAIT: Need at least 12 reliable candles with real price scale."
         } else {
             reversal.summary
         }
