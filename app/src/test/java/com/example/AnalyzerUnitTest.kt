@@ -7,6 +7,7 @@ import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
 import com.example.analysis.SmartMoneySignalEngine
+import com.example.analysis.ReversalDetectionEngine
 import com.example.analysis.SupportResistanceDetector
 import com.example.analysis.TechnicalIndicatorEngine
 import com.example.model.AnalyzerMode
@@ -228,6 +229,26 @@ class AnalyzerUnitTest {
     assertEquals(SignalAction.WAIT, result.signal)
     assertEquals(0, result.strengthPercent)
     assertTrue(result.explanation.contains("reliable completed candles"))
+  }
+
+  @Test
+  fun `reversal engine waits when candle history is insufficient`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).take(10)
+    val indicators = TechnicalIndicatorEngine.analyze(
+      SampleChartGenerator.buildCandlesForScenario(
+        SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+      )
+    )
+    val result = ReversalDetectionEngine.evaluate(
+      candles = candles,
+      indicators = indicators,
+      reliableInput = true,
+    )
+    assertEquals(SignalAction.WAIT, result.signal)
+    assertEquals("INSUFFICIENT DATA", result.phase)
+    assertEquals(0, result.confidencePercent)
   }
 
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
