@@ -64,19 +64,18 @@ class ScreenCaptureService:Service(){
       val axisCrop=Bitmap.createBitmap(chart,axisLeft,axisTop,image.width-axisLeft,axisBottom-axisTop)
       axisOcr.read(axisCrop){ticks->
        axisOcrBusy=false
-       if(ticks.size>=2){
-        val first=ticks.first();val last=ticks.last()
-        val y1=axisTop+first.centerY;val y2=axisTop+last.centerY
-        val dy=y2-y1
-        if(dy>20 && first.price>last.price){
-         val slope=(last.price-first.price)/dy.toDouble()
-         val chartTop=axisTop.toDouble();val chartBottom=axisBottom.toDouble()
-         val topPrice=first.price+slope*(chartTop-y1)
-         val bottomPrice=first.price+slope*(chartBottom-y1)
-         if(topPrice>bottomPrice && bottomPrice>0.0){
-          prefs.edit().putString("calibration_top",topPrice.toString()).putString("calibration_bottom",bottomPrice.toString()).putInt("axisTicksDetected",ticks.size).putBoolean("axisOcrCalibrated",true).apply()
-         }
-        }
+       val globalTicks=ticks.map{PriceAxisTick(it.price,axisTop+it.centerY)}
+       val fit=PriceAxisCalibrationMapper.fit(globalTicks,axisTop,axisBottom)
+       if(fit!=null){
+        prefs.edit()
+         .putString("calibration_top",fit.topPrice.toString())
+         .putString("calibration_bottom",fit.bottomPrice.toString())
+         .putInt("axisTicksDetected",fit.tickCount)
+         .putString("axisCalibrationFitError",fit.fitError.toString())
+         .putBoolean("axisOcrCalibrated",true)
+         .apply()
+       }else{
+        prefs.edit().putBoolean("axisOcrCalibrated",false).putString("axisCalibrationStatus","OCR ticks rejected: inconsistent scale").apply()
        }
       }
      }
