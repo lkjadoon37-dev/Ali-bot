@@ -68,6 +68,16 @@ object SignalConfirmationEngine {
         )
         val smartMoney = smcResult.snapshot
 
+        // Independent reversal engine: candle reversals + RSI divergence only.
+        // Its output never gates or changes the indicator/SMC signals.
+        val reversalResult = ReversalDetectionEngine.evaluate(
+            candles = candles,
+            indicators = indicators,
+            reliableInput = mode != AnalyzerMode.OCR_FALLBACK &&
+                !ocrReading.usedFallback &&
+                (!priceIsNormalizedFallback || mode == AnalyzerMode.SAMPLE_SCENARIO),
+        )
+
         val lastCandle = candles.last()
 
         val unreliableData =
@@ -519,6 +529,11 @@ object SignalConfirmationEngine {
             smcSummary = smartMoney.summary,
             smcSignal = smcResult.signal,
             smcConfidencePercent = smcResult.strengthPercent,
+            reversalSignal = reversalResult.signal,
+            reversalPhase = reversalResult.phase,
+            reversalConfidencePercent = reversalResult.confidencePercent,
+            reversalSummary = reversalResult.summary,
+            reversalEvidence = reversalResult.evidence,
         )
     }
 }
