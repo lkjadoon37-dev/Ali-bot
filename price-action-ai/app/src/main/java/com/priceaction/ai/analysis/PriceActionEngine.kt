@@ -61,10 +61,10 @@ class PriceActionEngine(
         var roundEvent = "NOT CALIBRATED"
         if (priceScaleCalibrated && roundStep > 0.0) {
             val nearest = (current.close / roundStep).roundToInt() * roundStep
-            val distance = abs(current.close - nearest)
+            val distance = if (nearest in current.low..current.high) 0.0 else minOf(abs(current.close - nearest), abs(current.high - nearest), abs(current.low - nearest))
             if (distance <= roundStep * roundToleranceFraction) {
-                val touchedFromBelow = current.low <= nearest && current.open < nearest
-                val touchedFromAbove = current.high >= nearest && current.open > nearest
+                val touchedFromBelow = current.high >= nearest && current.open < nearest
+                val touchedFromAbove = current.low <= nearest && current.open > nearest
                 roundEvent = when {
                     touchedFromBelow && current.close < nearest && current.upperWick > current.body -> "ROUND NUMBER REJECTION DOWN"
                     touchedFromAbove && current.close > nearest && current.lowerWick > current.body -> "ROUND NUMBER REJECTION UP"
