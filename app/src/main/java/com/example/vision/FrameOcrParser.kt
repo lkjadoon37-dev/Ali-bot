@@ -251,7 +251,7 @@ class FrameOcrParser {
         // Accept common OCR variants only in the upper chart toolbar.
         // This prevents axis labels and expiry times being mistaken for timeframe.
         val timeframeRegex = Regex(
-            """(?<![A-Z0-9])(M\s*[1I|l]|1\s*M(?:IN)?|S\s*5|5\s*S|15\s*S|30\s*S|M\s*5|5\s*M)(?![A-Z0-9])""",
+            """(?<![A-Z0-9])(?:M\s*[1I|l]|1\s*M(?:IN(?:UTE)?)?|S\s*5|5\s*S|15\s*S|30\s*S|M\s*5|5\s*M)(?![A-Z0-9])""",
             RegexOption.IGNORE_CASE
         )
 
@@ -260,23 +260,21 @@ class FrameOcrParser {
 
         for (element in elements) {
             val box = element.boundingBox
-            if (box != null && box.top > safeHeight * 0.45f) continue
+            if (box != null && box.top > safeHeight * 0.60f) continue
 
             val match = timeframeRegex.find(element.text) ?: continue
-            val value = match.value
+            val rawValue = match.value
                 .uppercase()
                 .replace(Regex("\\s+"), "")
-                .replace("I", "1")
-                .replace("|", "1")
-                .replace("L", "1")
 
-            timeframe = when (value) {
-                "M1", "1M", "1MIN" -> "M1"
-                "M5", "5M" -> "M5"
-                "S5", "5S" -> "S5"
-                "15S" -> "15S"
-                "30S" -> "30S"
-                else -> value
+            timeframe = when {
+                rawValue.matches(Regex("1M(?:IN(?:UTE)?)?")) -> "M1"
+                rawValue.matches(Regex("M[1I|L]")) -> "M1"
+                rawValue == "M5" || rawValue == "5M" -> "M5"
+                rawValue == "S5" || rawValue == "5S" -> "S5"
+                rawValue == "15S" -> "15S"
+                rawValue == "30S" -> "30S"
+                else -> rawValue.replace("|", "1").replace("I", "1").replace("L", "1")
             }
             timeframeDetected = true
             break
@@ -344,17 +342,38 @@ class FrameOcrParser {
 
         val validScaleTicks = filterMonotonicScale(sortedTicks)
 
+        // A current-price badge must agree with the visible price scale.
+        // This rejects common OCR slips such as 1.911800 being read as 11.911800
+        // when the surrounding axis is around 1.91.
+        val scalePrices = validScaleTicks.map { it.price }.sorted()
+        val scaleMedian = scalePrices.getOrNull(scalePrices.size / 2)
+        val scaleStep = scalePrices.zipWithNext { a, b -> abs(b - a) }
+            .filter { it.isFinite() && it > 0.0 }
+            .sorted()
+            .getOrNull(((scalePrices.size - 1) / 2).coerceAtLeast(0))
+            ?: 0.0
+        val scaleMargin = if (scaleMedian != null && scalePrices.size >= 2) {
+            maxOf(scaleStep * 2.0, scaleMedian * 0.01)
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        val priceCandidatesConsistentWithScale = uniqueCandidates.filter { candidate ->
+            scaleMedian == null || scalePrices.size < 2 ||
+                candidate.price in
+                    ((scalePrices.first() - scaleMargin)..(scalePrices.last() + scaleMargin))
+        }
+
         val badgeCandidates = if (
             sourceBitmap != null &&
             !sourceBitmap.isRecycled
         ) {
-            uniqueCandidates.mapNotNull { candidate ->
+            priceCandidatesConsistentWithScale.mapNotNull { candidate ->
                 val score = activeBadgeScore(
                     bitmap = sourceBitmap,
                     textBox = candidate.box
                 )
 
-                if (score >= 0.12) {
+                if (score >= 0.08) {
                     candidate to score
                 } else {
                     null
@@ -371,8 +390,8 @@ class FrameOcrParser {
                     ?.first
             }
 
-            uniqueCandidates.size == 1 -> {
-                uniqueCandidates.first()
+            priceCandidatesConsistentWithScale.size == 1 -> {
+                priceCandidatesConsistentWithScale.first()
             }
 
             else -> {
@@ -408,6 +427,10 @@ class FrameOcrParser {
                         ((priceBox.top + priceBox.bottom) / 2f) -
                             ((timerBox.top + timerBox.bottom) / 2f)
                     )
+                    val horizontalDistance = abs(
+                        ((priceBox.left + priceBox.right) / 2f) -
+                            ((timerBox.left + timerBox.right) / 2f)
+                    )
                     val maxVerticalDistance = maxOf(
                         24f,
                         maxOf(
@@ -415,9 +438,11 @@ class FrameOcrParser {
                             (timerBox.bottom - timerBox.top).toFloat()
                         ) * 1.5f
                     )
+                    val maxHorizontalDistance = maxOf(180f, safeWidth * 0.20f)
 
                     if (
-                        verticalDistance <= maxVerticalDistance
+                        verticalDistance <= maxVerticalDistance &&
+                        horizontalDistance <= maxHorizontalDistance
                     ) {
                         Triple(
                             timerText,
@@ -435,7 +460,7 @@ class FrameOcrParser {
         var clarity = 0.0
 
         if (detectedPair != null) {
-            clarity += 0.35
+            clarity += 0.25
         }
 
         if (currentPriceFromScreen != null) {
@@ -443,7 +468,7 @@ class FrameOcrParser {
         }
 
         if (validScaleTicks.size >= 2) {
-            clarity += 0.15
+            clarity += 0.25
         } else if (
             validScaleTicks.size == 1 ||
             currentPriceFromScreen != null
@@ -451,8 +476,12 @@ class FrameOcrParser {
             clarity += 0.10
         }
 
-        if (timeframeDetected || countdown != null) {
-            clarity += 0.15
+        if (timeframeDetected) {
+            clarity += 0.10
+        }
+
+        if (countdown != null) {
+            clarity += 0.05
         }
 
         clarity = clarity.coerceIn(0.0, 1.0)
@@ -525,14 +554,8 @@ class FrameOcrParser {
         for (y in top until bottom) {
             for (x in left until right) {
 
-                val insideText =
-                    x >= innerLeft &&
-                    x < innerRight &&
-                    y >= innerTop &&
-                    y < innerBottom
-
-                if (insideText) continue
-
+                // Include pixels behind OCR glyphs as well as the padding ring.
+                // Quotex often places the live price on a tightly fitted colored badge.
                 val pixel = bitmap.getPixel(x, y)
 
                 val red = Color.red(pixel)
@@ -551,7 +574,18 @@ class FrameOcrParser {
                     green > red * 1.15 &&
                     green > blue * 1.05
 
-                if (isBlue || isGreen) {
+                val isRed =
+                    red >= 110 &&
+                    red > green * 1.20 &&
+                    red > blue * 1.15
+
+                val isYellowOrOrange =
+                    red >= 110 &&
+                    green >= 75 &&
+                    red > blue * 1.25 &&
+                    abs(red - green) <= 100
+
+                if (isBlue || isGreen || isRed || isYellowOrOrange) {
                     badgePixels++
                 }
             }

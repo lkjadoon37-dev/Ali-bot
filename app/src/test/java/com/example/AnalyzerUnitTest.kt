@@ -322,7 +322,7 @@ class AnalyzerUnitTest {
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     )
 
-    fun evaluateAt(countdown: String): SignalAction {
+    fun evaluateAt(countdown: String?): SignalAction {
       val ocr = OcrFrameReading(
         pairName = "WINDOW-TEST-PAIR",
         isOtc = false,
@@ -346,6 +346,11 @@ class AnalyzerUnitTest {
     assertEquals(SignalAction.CALL, evaluateAt("00:59"))
     assertEquals(SignalAction.CALL, evaluateAt("00:32"))
     assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+    assertEquals(
+      "Missing timer OCR must not block an otherwise validated M1 setup",
+      SignalAction.CALL,
+      evaluateAt(null)
+    )
   }
 
   @Test
@@ -429,4 +434,46 @@ class AnalyzerUnitTest {
     assertTrue(sr.allZones.isNotEmpty())
     assertNotNull(sr.strongSupport ?: sr.immediateSupport)
   }
+
+
+  @Test
+  fun `parser recognizes common M1 timeframe OCR variants`() {
+    val parser = FrameOcrParser()
+
+    val variants = listOf("M1", "1M", "1 min", "1 minute", "1m")
+    variants.forEach { label ->
+      val result = parser.parseElements(
+        elements = listOf(
+          OcrTextElement(
+            label,
+            OcrBoundingBox(120, 120, 220, 150)
+          )
+        ),
+        imageWidth = 1080,
+        imageHeight = 720,
+      )
+      assertEquals("Failed to recognize timeframe label: $label", "M1", result.timeframeLabel)
+    }
+  }
+
+  @Test
+  fun `parser rejects active price OCR that conflicts with visible price scale`() {
+    val parser = FrameOcrParser()
+    val result = parser.parseElements(
+      elements = listOf(
+        OcrTextElement("GBP/NZD (OTC)", OcrBoundingBox(30, 80, 180, 110)),
+        OcrTextElement("M1", OcrBoundingBox(220, 80, 270, 110)),
+        OcrTextElement("1.92000", OcrBoundingBox(900, 180, 980, 205)),
+        OcrTextElement("1.91500", OcrBoundingBox(900, 260, 980, 285)),
+        OcrTextElement("11.911800", OcrBoundingBox(900, 300, 1000, 330)),
+        OcrTextElement("1.91000", OcrBoundingBox(900, 340, 980, 365)),
+      ),
+      imageWidth = 1080,
+      imageHeight = 720,
+    )
+
+    assertNull("Out-of-scale OCR price must not be accepted", result.currentPrice)
+    assertTrue("Valid price-axis ticks should remain available", result.scalePoints.size >= 2)
+  }
+
 }

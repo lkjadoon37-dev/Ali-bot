@@ -13,11 +13,12 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.example.quotexm1analyzer"
+    // Preserve the Ali-bot package identity so this build targets the intended app.
+    applicationId = "com.aistudio.quotexm1.kvrxqt"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 208
+    versionName = "1.0.208"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

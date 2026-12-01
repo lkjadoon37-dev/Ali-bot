@@ -83,7 +83,7 @@ fun FloatingHudContent(
 
   Column(
     modifier =
-      Modifier.widthIn(min = 248.dp, max = 316.dp)
+      Modifier.widthIn(min = 260.dp, max = 340.dp)
         .clip(RoundedCornerShape(16.dp))
         .background(bg)
         .border(1.2.dp, signalColor.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
@@ -121,7 +121,7 @@ fun FloatingHudContent(
           color = Color.White,
           fontFamily = SpaceGroteskFontFamily,
           fontWeight = FontWeight.Bold,
-          fontSize = 13.sp,
+          fontSize = 14.sp,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
@@ -260,7 +260,7 @@ fun FloatingHudContent(
           color = Color.White,
           fontFamily = JetBrainsMonoFontFamily,
           fontWeight = FontWeight.SemiBold,
-          fontSize = 13.sp,
+          fontSize = 16.sp,
         )
 
         val tf = result?.timeframeLabel ?: "M1"
@@ -271,7 +271,7 @@ fun FloatingHudContent(
           text = "$tf$cd",
           color = Color(0xFF38BDF8),
           fontFamily = JetBrainsMonoFontFamily,
-          fontSize = 10.sp,
+          fontSize = 12.sp,
         )
       }
     }
@@ -518,7 +518,7 @@ private fun HudSectionTitle(title: String) {
     color = Color(0xFF38BDF8),
     fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 10.sp,
+    fontSize = 11.sp,
     modifier = Modifier.padding(vertical = 3.dp),
   )
 }
@@ -538,7 +538,7 @@ private fun HudRow(
       text = label,
       color = Color(0xFF94A3B8),
       fontFamily = JetBrainsMonoFontFamily,
-      fontSize = 10.sp,
+      fontSize = 11.sp,
       modifier = Modifier.weight(0.42f),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -549,7 +549,7 @@ private fun HudRow(
       color = valueColor,
       fontFamily = JetBrainsMonoFontFamily,
       fontWeight = FontWeight.SemiBold,
-      fontSize = 10.sp,
+      fontSize = 11.sp,
       modifier = Modifier.weight(0.58f),
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
@@ -559,7 +559,7 @@ private fun HudRow(
 }
 
 private fun formatHudPrice(result: SignalAnalysisResult): String {
-  val decimals = if (result.currentPrice > 50.0) 3 else 5
+  val decimals = if (result.currentPrice > 50.0) 3 else 6
   return String.format("%.${decimals}f", result.currentPrice)
 }
 
