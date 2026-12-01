@@ -515,10 +515,10 @@ fun FloatingHudContent(
 private fun HudSectionTitle(title: String) {
   Text(
     text = title,
-    color = Color(0xFF38BDF8),
+    color = Color(0xFF55D5FF),
     fontFamily = SpaceGroteskFontFamily,
     fontWeight = FontWeight.Bold,
-    fontSize = 10.sp,
+    fontSize = 11.sp,
     modifier = Modifier.padding(vertical = 3.dp),
   )
 }
@@ -538,7 +538,7 @@ private fun HudRow(
       text = label,
       color = Color(0xFF94A3B8),
       fontFamily = JetBrainsMonoFontFamily,
-      fontSize = 10.sp,
+      fontSize = 11.sp,
       modifier = Modifier.weight(0.42f),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -549,7 +549,7 @@ private fun HudRow(
       color = valueColor,
       fontFamily = JetBrainsMonoFontFamily,
       fontWeight = FontWeight.SemiBold,
-      fontSize = 10.sp,
+      fontSize = 11.sp,
       modifier = Modifier.weight(0.58f),
       maxLines = 2,
       overflow = TextOverflow.Ellipsis,
