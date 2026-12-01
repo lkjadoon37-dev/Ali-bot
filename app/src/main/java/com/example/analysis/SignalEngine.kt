@@ -61,36 +61,32 @@ class SignalEngine {
         val smc = SmartMoneySignalEngine.analyze(candles)
         val reversal = ReversalSignalEngine.analyze(candles)
 
-        // SMC and reversal engines use their own 12-candle minimum.
-        // Do not block analysis based on the candle countdown: OCR may miss
-        // the timer, and a low timer value does not make valid OHLC data invalid.
-        val unreliableLiveInput =
-            mode != AnalyzerMode.SAMPLE_SCENARIO &&
-                (
-                    mode == AnalyzerMode.OCR_FALLBACK ||
-                        candles.count { candle ->
-                            candle.open.isFinite() &&
-                                candle.high.isFinite() &&
-                                candle.low.isFinite() &&
-                                candle.close.isFinite() &&
-                                candle.low > 0.0 &&
-                                candle.high >= candle.low &&
-                                candle.open in candle.low..candle.high &&
-                                candle.close in candle.low..candle.high
-                        } < 12 ||
-                        priceIsNormalizedFallback
-                    )
+        // SMC and Reversal are independent structure engines. Their OHLC
+        // analysis is scale-invariant, so an OCR/price-label fallback must not
+        // silence them when at least 12 valid candles are available.
+        val validStructureCandles = candles.count { candle ->
+            candle.open.isFinite() &&
+                candle.high.isFinite() &&
+                candle.low.isFinite() &&
+                candle.close.isFinite() &&
+                candle.low > 0.0 &&
+                candle.high >= candle.low &&
+                candle.open in candle.low..candle.high &&
+                candle.close in candle.low..candle.high
+        }
+        val insufficientStructureData =
+            mode != AnalyzerMode.SAMPLE_SCENARIO && validStructureCandles < 12
 
-        val smcSignal = if (unreliableLiveInput) SignalAction.WAIT else smc.signal
-        val smcSummary = if (unreliableLiveInput) {
-            "SMC WAIT: Need at least 12 reliable candles with real price scale."
+        val smcSignal = if (insufficientStructureData) SignalAction.WAIT else smc.signal
+        val smcSummary = if (insufficientStructureData) {
+            "SMC WAIT: Need 12 valid OHLC candles; found $validStructureCandles."
         } else {
             smc.decisionSummary
         }
-        val smcConfidence = if (unreliableLiveInput) 0 else smc.confidencePercent
-        val reversalSignal = if (unreliableLiveInput) SignalAction.WAIT else reversal.signal
-        val reversalSummary = if (unreliableLiveInput) {
-            "Reversal WAIT: Need at least 12 reliable candles with real price scale."
+        val smcConfidence = if (insufficientStructureData) 0 else smc.confidencePercent
+        val reversalSignal = if (insufficientStructureData) SignalAction.WAIT else reversal.signal
+        val reversalSummary = if (insufficientStructureData) {
+            "Reversal WAIT: Need 12 valid OHLC candles; found $validStructureCandles."
         } else {
             reversal.summary
         }
@@ -122,7 +118,7 @@ class SignalEngine {
             smcSummary = smc.summary,
 
             reversalSignal = reversalSignal,
-            reversalConfidencePercent = reversal.confidencePercent,
+            reversalConfidencePercent = if (insufficientStructureData) 0 else reversal.confidencePercent,
             reversalPhase = if (unreliableLiveInput) "DATA REQUIRED" else reversal.phase,
             reversalEarlyWarning = reversal.earlyWarning && !unreliableLiveInput,
             reversalConfirmed = reversal.confirmed && !unreliableLiveInput,
