@@ -119,9 +119,9 @@ class SignalEngine {
 
             reversalSignal = reversalSignal,
             reversalConfidencePercent = if (insufficientStructureData) 0 else reversal.confidencePercent,
-            reversalPhase = if (unreliableLiveInput) "DATA REQUIRED" else reversal.phase,
-            reversalEarlyWarning = reversal.earlyWarning && !unreliableLiveInput,
-            reversalConfirmed = reversal.confirmed && !unreliableLiveInput,
+            reversalPhase = if (insufficientStructureData) "DATA REQUIRED" else reversal.phase,
+            reversalEarlyWarning = reversal.earlyWarning && !insufficientStructureData,
+            reversalConfirmed = reversal.confirmed && !insufficientStructureData,
             reversalSummary = reversalSummary,
         )
     }
