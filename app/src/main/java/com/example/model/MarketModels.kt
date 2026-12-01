@@ -215,6 +215,12 @@ data class SignalAnalysisResult(
   // Independent SMC engine output; it never participates in indicator scoring.
   val smcSignal: SignalAction = SignalAction.WAIT,
   val smcConfidencePercent: Int = 0,
+  // Independent reversal engine output; separate from SMC and indicator decisions.
+  val reversalSignal: SignalAction = SignalAction.WAIT,
+  val reversalPhase: String = "NO SETUP",
+  val reversalConfidencePercent: Int = 0,
+  val reversalSummary: String = "Reversal data not available",
+  val reversalEvidence: List<String> = emptyList(),
 )
 
 data class SignalLogEntry(
