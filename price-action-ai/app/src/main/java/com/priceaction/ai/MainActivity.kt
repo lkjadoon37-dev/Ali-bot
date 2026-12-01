@@ -2,6 +2,8 @@ package com.priceaction.ai
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -26,7 +28,15 @@ class MainActivity:ComponentActivity(){
   root.addView(TextView(this).apply{text="PRICE ACTION AI";textSize=25f})
   root.addView(TextView(this).apply{text="M1 • Candle Reaction • Round Numbers • One-Sided Momentum";textSize=13f})
   status=TextView(this).apply{text="Screen scanner not connected";textSize=16f;setPadding(0,28,0,18)};root.addView(status)
-  root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager;launcher.launch(m.createScreenCaptureIntent())}})
+  root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{
+   if(Build.VERSION.SDK_INT>=23&&!Settings.canDrawOverlays(this@MainActivity)){
+    status.text="Allow Display over other apps, then press START SCREEN SCAN again."
+    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
+   }else{
+    val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    launcher.launch(m.createScreenCaptureIntent())
+   }
+  }})
   root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));status.text="Scanner stopped"}})
   root.addView(TextView(this).apply{text="\nROUND NUMBER CALIBRATION";textSize=16f})
   val topInput=EditText(this).apply{hint="Chart top price (top edge of candle chart area)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
@@ -42,7 +52,7 @@ class MainActivity:ComponentActivity(){
   }})
   signal=TextView(this).apply{text="WAIT";textSize=38f;setPadding(0,28,0,8)};root.addView(signal)
   details=TextView(this).apply{textSize=15f;text="No closed-candle signal yet."};root.addView(details)
-  root.addView(TextView(this).apply{text="\nOne decision is locked on the first captured frame after each phone-clock minute boundary. Phone and broker candle clocks must align. Save the top and bottom prices matching the chart-area crop edges to enable Round Number analysis. Pressure and confidence are estimates from screen price movement, not actual volume or proven win probability.";textSize=12f})
+  root.addView(TextView(this).apply{text="\nOne decision is locked on the first captured frame after each phone-clock minute boundary. Phone and broker candle clocks must align. Save the top and bottom prices matching the chart-area crop edges to enable Round Number analysis. The floating signal panel requires Display over other apps permission. Pressure and confidence are estimates from screen price movement, not actual volume or proven win probability.";textSize=12f})
   setContentView(ScrollView(this).apply{addView(root)});handler.post(poll)
  }
  private val poll=object:Runnable{override fun run(){val p=getSharedPreferences("price_action",MODE_PRIVATE);if(p.getBoolean("screenConnected",false)){val d=p.getString("direction","WAIT")?:"WAIT";signal.text=d+if(d=="WAIT")"" else "  "+p.getInt("confidence",0)+"%";status.text="Scanner connected • candles detected: "+p.getInt("detectedCandles",0);details.text="Candle: "+p.getString("candleType","WAITING")+"\nEstimated buying pressure: "+p.getInt("buy",0)+"%\nEstimated selling pressure: "+p.getInt("sell",0)+"%\nRound-number event: "+p.getString("roundNumberEvent","NOT CALIBRATED")+"\nReasons: "+p.getString("reasons","Waiting for minute boundary")};handler.postDelayed(this,500L)}}
