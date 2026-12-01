@@ -58,7 +58,7 @@ object ReversalDetectionEngine {
         val recentHigh = recentFive.maxOf { it.high }
 
         val olderRsi = TechnicalIndicatorEngine.analyze(older).rsi14
-        val recentRsi = TechnicalIndicatorEngine.analyze(candles.takeLast(15)).rsi14
+        val recentRsi = indicators.rsi14
         val bullishDivergence = recentLow < olderLow && recentRsi > olderRsi + 2.0
         val bearishDivergence = recentHigh > olderHigh && recentRsi < olderRsi - 2.0
 
