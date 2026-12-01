@@ -251,6 +251,38 @@ class AnalyzerUnitTest {
     assertEquals(0, result.confidencePercent)
   }
 
+  @Test
+  fun `reversal engine confirms bullish sweep and engulfing reversal independently`() {
+    val candles = buildList {
+      repeat(18) { i ->
+        val open = 100.0 - i
+        add(com.example.model.Candle(
+          index = i,
+          open = open,
+          high = open + 1.0,
+          low = open - 2.0,
+          close = open - 1.0,
+        ))
+      }
+      add(com.example.model.Candle(
+        index = 18, open = 82.0, high = 83.0, low = 80.0, close = 81.0
+      ))
+      add(com.example.model.Candle(
+        index = 19, open = 80.5, high = 85.0, low = 79.5, close = 84.0
+      ))
+    }
+    val indicators = TechnicalIndicatorEngine.analyze(candles)
+    val result = ReversalDetectionEngine.evaluate(
+      candles = candles,
+      indicators = indicators,
+      reliableInput = true,
+    )
+    assertEquals(SignalAction.CALL, result.signal)
+    assertEquals("CONFIRMED REVERSAL", result.phase)
+    assertTrue(result.evidence.any { it.contains("liquidity sweep") })
+    assertTrue(result.evidence.any { it.contains("engulfing") })
+  }
+
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
     return listOf(
       OcrTextElement("EUR/USD (OTC)", null),
