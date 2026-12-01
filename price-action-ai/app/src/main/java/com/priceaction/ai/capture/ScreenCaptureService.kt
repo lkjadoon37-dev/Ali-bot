@@ -68,7 +68,7 @@ class ScreenCaptureService:Service(){
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
        val pressure=pressureTracker.snapshot()
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null,pressure)
-       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
+       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putString("dataQuality","OK").putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
        updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType)
       }else {val quality=qualityGate.validate(candles);prefs.edit().putString("direction","WAIT").putString("reasons",quality.reason+" • Signal blocked by data-quality gate").putString("dataQuality",quality.reason).putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  "+quality.reason)}
       lastDeviceMinute=now
