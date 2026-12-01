@@ -608,6 +608,65 @@ private fun CriterionRow(criterion: CriterionEvaluation) {
   }
 }
 
+
+@Composable
+fun ReversalDetectionCard(
+  result: SignalAnalysisResult,
+  modifier: Modifier = Modifier,
+) {
+  val signalColor = when (result.reversalSignal) {
+    SignalAction.CALL -> Color(0xFF00C853)
+    SignalAction.PUT -> Color(0xFFFF5252)
+    SignalAction.WAIT -> Color(0xFFFFB300)
+  }
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("reversal_engine_card"),
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, signalColor.copy(alpha = 0.55f)),
+    tonalElevation = 2.dp,
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "INDEPENDENT REVERSAL ENGINE",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = "${result.reversalSignal.label}  ${result.reversalConfidencePercent}%",
+          color = signalColor,
+          fontWeight = FontWeight.Bold,
+          fontFamily = JetBrainsMonoFontFamily,
+        )
+      }
+      Spacer(Modifier.height(6.dp))
+      Text(
+        text = result.reversalPhase,
+        color = signalColor,
+        fontWeight = FontWeight.Bold,
+      )
+      Text(result.reversalSummary, color = MaterialTheme.colorScheme.onSurface)
+      result.reversalEvidence.forEach { item ->
+        Text("• $item", color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.bodySmall)
+      }
+      if (result.reversalSignal != SignalAction.WAIT) {
+        Text(
+          "Strength score is not a guaranteed win probability.",
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          style = MaterialTheme.typography.labelSmall,
+        )
+      }
+    }
+  }
+}
+
 @Composable
 fun PillBadge(
   text: String,
