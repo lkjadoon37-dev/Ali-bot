@@ -263,21 +263,18 @@ class FrameOcrParser {
             if (box != null && box.top > safeHeight * 0.60f) continue
 
             val match = timeframeRegex.find(element.text) ?: continue
-            val value = match.value
+            val rawValue = match.value
                 .uppercase()
                 .replace(Regex("\\s+"), "")
-                .replace("I", "1")
-                .replace("|", "1")
-                .replace("L", "1")
-                .replace("MINUTE", "MIN")
 
-            timeframe = when (value) {
-                "M1", "1M", "1MIN" -> "M1"
-                "M5", "5M" -> "M5"
-                "S5", "5S" -> "S5"
-                "15S" -> "15S"
-                "30S" -> "30S"
-                else -> value
+            timeframe = when {
+                rawValue.matches(Regex("1M(?:IN(?:UTE)?)?")) -> "M1"
+                rawValue.matches(Regex("M[1I|L]")) -> "M1"
+                rawValue == "M5" || rawValue == "5M" -> "M5"
+                rawValue == "S5" || rawValue == "5S" -> "S5"
+                rawValue == "15S" -> "15S"
+                rawValue == "30S" -> "30S"
+                else -> rawValue.replace("|", "1").replace("I", "1").replace("L", "1")
             }
             timeframeDetected = true
             break
