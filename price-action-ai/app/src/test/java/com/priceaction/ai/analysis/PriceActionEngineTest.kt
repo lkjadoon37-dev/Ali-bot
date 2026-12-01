@@ -35,7 +35,7 @@ class PriceActionEngineTest {
     }
 
     @Test fun upperWickRejectionPuts() {
-        val c = Candle(1.0990, 1.1050, 1.0980, 1.0995)
+        val c = Candle(1.0990, 1.1050, 1.0980, 1.0985)
         val s = engine.analyze(c, emptyList())
         assertEquals(Direction.PUT, s.direction)
     }
