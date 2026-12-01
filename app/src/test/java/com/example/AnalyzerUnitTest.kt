@@ -156,6 +156,35 @@ class AnalyzerUnitTest {
   }
 
   @Test
+  fun `12 completed candles are not rejected by the old 50-candle gate`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).takeLast(12)
+
+    val ocr = OcrFrameReading(
+      pairName = "EUR/USD (OTC)",
+      isOtc = true,
+      currentPrice = candles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = "00:30",
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.95,
+      usedFallback = false,
+      rawLabelsDetected = listOf("EUR/USD (OTC)", "M1"),
+    )
+
+    val result = SignalConfirmationEngine.evaluate(
+      candles = candles,
+      ocrReading = ocr,
+      mode = AnalyzerMode.LIVE_SCREEN_SCAN,
+      priceIsNormalizedFallback = false,
+    )
+
+    assertFalse(result.decisionSummary.contains("Need at least 50"))
+    assertFalse(result.decisionSummary.contains("50 reliable screen candles"))
+  }
+
+  @Test
   fun `technical indicator engine computes EMA RSI MACD and SR zones`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
