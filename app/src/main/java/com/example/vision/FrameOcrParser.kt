@@ -244,7 +244,7 @@ class FrameOcrParser {
         // Do not extract countdowns from arbitrary screen text.
 
         val timeframeRegex = Regex(
-            """\b(M1|1\s*M(?:IN)?|S5|5\s*S|15\s*S|30\s*S|M5|5\s*M)\b""",
+            """\b(M\s*1|1\s*(?:M|MIN(?:UTE)?)|S5|5\s*S|15\s*S|30\s*S|M\s*5|5\s*M)\b""",
             RegexOption.IGNORE_CASE
         )
 
@@ -261,8 +261,8 @@ class FrameOcrParser {
                         .replace(" ", "")
 
                     timeframe = when (value) {
-                        "1M", "1MIN" -> "M1"
-                        "5M" -> "M5"
+                        "1M", "1MIN", "1MINUTE", "M1" -> "M1"
+                        "5M", "M5" -> "M5"
                         "5S" -> "S5"
                         "15S" -> "15S"
                         "30S" -> "30S"
