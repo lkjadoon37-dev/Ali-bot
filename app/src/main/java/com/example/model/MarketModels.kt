@@ -212,6 +212,9 @@ data class SignalAnalysisResult(
   val smcBullishPoints: Int = 0,
   val smcBearishPoints: Int = 0,
   val smcSummary: String = "SMC data not available",
+  // Independent SMC engine output; it never participates in indicator scoring.
+  val smcSignal: SignalAction = SignalAction.WAIT,
+  val smcConfidencePercent: Int = 0,
 )
 
 data class SignalLogEntry(
