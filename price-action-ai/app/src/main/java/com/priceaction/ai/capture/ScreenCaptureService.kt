@@ -29,7 +29,7 @@ import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.IntrabarPressureTracker
 class ScreenCaptureService:Service(){
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null;private var thread:HandlerThread?=null
- private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker();private val qualityGate=CandleDataQualityGate()
+ private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var lastOcrElapsed=0L;private var axisOcrBusy=false;private val axisOcr=PriceAxisOcr();private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker();private val qualityGate=CandleDataQualityGate()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   createChannel();startForeground(71,notification("Screen analysis is active"));createHud()
@@ -56,6 +56,30 @@ class ScreenCaptureService:Service(){
     val chart=Bitmap.createBitmap(bitmap,0,0,image.width,image.height)
     try{
      val candles=sampler.sample(chart);val now=System.currentTimeMillis()/60000L;val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
+     if(!axisOcrBusy && elapsed-lastOcrElapsed>=3000L){
+      lastOcrElapsed=elapsed;axisOcrBusy=true
+      val axisLeft=(image.width*0.82f).toInt().coerceIn(0,image.width-2)
+      val axisTop=(image.height*0.14f).toInt().coerceIn(0,image.height-2)
+      val axisBottom=(image.height*0.78f).toInt().coerceIn(axisTop+1,image.height)
+      val axisCrop=Bitmap.createBitmap(chart,axisLeft,axisTop,image.width-axisLeft,axisBottom-axisTop)
+      axisOcr.read(axisCrop){ticks->
+       axisOcrBusy=false
+       if(ticks.size>=2){
+        val first=ticks.first();val last=ticks.last()
+        val y1=axisTop+first.centerY;val y2=axisTop+last.centerY
+        val dy=y2-y1
+        if(dy>20 && first.price>last.price){
+         val slope=(last.price-first.price)/dy.toDouble()
+         val chartTop=axisTop.toDouble();val chartBottom=axisBottom.toDouble()
+         val topPrice=first.price+slope*(chartTop-y1)
+         val bottomPrice=first.price+slope*(chartBottom-y1)
+         if(topPrice>bottomPrice && bottomPrice>0.0){
+          prefs.edit().putString("calibration_top",topPrice.toString()).putString("calibration_bottom",bottomPrice.toString()).putInt("axisTicksDetected",ticks.size).putBoolean("axisOcrCalibrated",true).apply()
+         }
+        }
+       }
+      }
+     }
      if(lastDeviceMinute==-1L){lastDeviceMinute=now;if(candles.isNotEmpty())pressureTracker.update(candles.last())} else if(now!=lastDeviceMinute){
       if(qualityGate.validate(candles).valid){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
        val top=prefsNow.getString("calibration_top","")?.toDoubleOrNull()
@@ -95,7 +119,7 @@ class ScreenCaptureService:Service(){
  }
  private fun updateHud(value:String){mainHandler.post{hudView?.text="PRICE ACTION AI  •  "+value}}
  private fun stopCapture(){mainHandler.post{hudView?.let{runCatching{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)}};hudView=null};reader?.setOnImageAvailableListener(null,null);display?.release();display=null;reader?.close();reader=null;projection?.stop();projection=null;thread?.quitSafely();thread=null}
- override fun onDestroy(){stopCapture();super.onDestroy()}
+ override fun onDestroy(){stopCapture();axisOcr.close();super.onDestroy()}
  private fun createChannel(){if(Build.VERSION.SDK_INT>=26){val c=NotificationChannel("pa_capture","Price Action screen capture",NotificationManager.IMPORTANCE_LOW);(getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(c)}}
  private fun notification(text:String):Notification{val b=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,"pa_capture")else Notification.Builder(this);return b.setContentTitle("Price Action AI").setContentText(text).setSmallIcon(android.R.drawable.ic_menu_view).build()}
 }
