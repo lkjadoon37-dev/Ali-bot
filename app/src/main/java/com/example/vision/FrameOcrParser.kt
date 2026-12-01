@@ -350,7 +350,7 @@ class FrameOcrParser {
         val scaleStep = scalePrices.zipWithNext { a, b -> abs(b - a) }
             .filter { it.isFinite() && it > 0.0 }
             .sorted()
-            .getOrNull(scalePrices.size.coerceAtLeast(1) / 2)
+            .getOrNull(((scalePrices.size - 1) / 2).coerceAtLeast(0))
             ?: 0.0
         val scaleMargin = if (scaleMedian != null && scalePrices.size >= 2) {
             maxOf(scaleStep * 2.0, scaleMedian * 0.01)
