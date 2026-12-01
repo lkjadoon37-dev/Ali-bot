@@ -181,13 +181,13 @@ class ScreenAnalyzerService : Service() {
                     hudManuallyHidden = false
                     showHudOverlay()
                 }
-                return START_NOT_STICKY
+                return if (isScanning) START_STICKY else START_NOT_STICKY
             }
 
             ACTION_HIDE_HUD -> {
                 hudManuallyHidden = true
                 hudView?.visibility = View.GONE
-                return START_NOT_STICKY
+                return if (isScanning) START_STICKY else START_NOT_STICKY
             }
 
             ACTION_START, ACTION_START_SCAN, null -> {
