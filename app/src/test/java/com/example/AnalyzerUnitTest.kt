@@ -2,9 +2,7 @@
 package com.example
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
@@ -397,10 +395,13 @@ class AnalyzerUnitTest {
   @Test
   fun `parser reads green active price badge and rejects out of scale OCR value`() {
     val bitmap = Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-    canvas.drawColor(Color.rgb(19, 25, 38))
-    val badgePaint = Paint().apply { color = Color.rgb(0, 175, 100) }
-    canvas.drawRect(890f, 280f, 1000f, 330f, badgePaint)
+    bitmap.eraseColor(Color.rgb(19, 25, 38))
+    val badgeColor = Color.rgb(0, 175, 100)
+    for (y in 270 until 341) {
+      for (x in 860 until 1051) {
+        bitmap.setPixel(x, y, badgeColor)
+      }
+    }
 
     val result = FrameOcrParser().parseElements(
       elements = listOf(
