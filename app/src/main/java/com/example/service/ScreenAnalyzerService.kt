@@ -620,14 +620,14 @@ class ScreenAnalyzerService : Service() {
 
                 val smcText = buildString {
                     append("SMC: ${safeResult.smcSignal.label} • ${safeResult.smcConfidencePercent}%")
-                    append("\\n${safeResult.smcStructure}")
-                    append("\\n${safeResult.smcDecisionSummary}")
+                    append("\n${safeResult.smcStructure}")
+                    append("\n${safeResult.smcDecisionSummary}")
                 }
 
                 val reversalText = buildString {
                     append("REVERSAL: ${safeResult.reversalSignal.label} • ${safeResult.reversalConfidencePercent}%")
-                    append("\\n${safeResult.reversalPhase}")
-                    append("\\n${safeResult.reversalSummary}")
+                    append("\n${safeResult.reversalPhase}")
+                    append("\n${safeResult.reversalSummary}")
                 }
 
                 val statusText =
@@ -951,7 +951,7 @@ class ScreenAnalyzerService : Service() {
             setTextColor(0xFF80CBC4.toInt())
             textSize = 13f
             maxLines = 3
-            text = "SMC: WAIT • 0%\\nWaiting for structure"
+            text = "SMC: WAIT • 0%\nWaiting for structure"
             setPadding(0, 0, 0, 8)
         }
 
@@ -960,7 +960,7 @@ class ScreenAnalyzerService : Service() {
             setTextColor(0xFFFFCC80.toInt())
             textSize = 13f
             maxLines = 3
-            text = "REVERSAL: WAIT • 0%\\nWaiting for reversal conditions"
+            text = "REVERSAL: WAIT • 0%\nWaiting for reversal conditions"
             setPadding(0, 0, 0, 8)
         }
 
@@ -991,8 +991,8 @@ class ScreenAnalyzerService : Service() {
         signal: String,
         trend: String = "TREND: --",
         candle: String = "LAST CANDLE: --",
-        smc: String = "SMC: WAIT • 0%\\nWaiting for structure",
-        reversal: String = "REVERSAL: WAIT • 0%\\nWaiting for reversal conditions"
+        smc: String = "SMC: WAIT • 0%\nWaiting for structure",
+        reversal: String = "REVERSAL: WAIT • 0%\nWaiting for reversal conditions"
     ) {
         tvStatus?.text = status
         tvFrames?.text = frames
