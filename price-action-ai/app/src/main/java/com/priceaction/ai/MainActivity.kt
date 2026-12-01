@@ -46,7 +46,7 @@ class MainActivity:ComponentActivity(){
   root.addView(Button(this).apply{text="SAVE PRICE SCALE";setOnClickListener{
    val top=topInput.text.toString().toDoubleOrNull();val bottom=bottomInput.text.toString().toDoubleOrNull();val step=stepInput.text.toString().toDoubleOrNull()
    if(top!=null&&bottom!=null&&step!=null&&top>bottom&&bottom>0&&step>0){
-    getSharedPreferences("price_action",MODE_PRIVATE).edit().putString("calibration_top",top.toString()).putString("calibration_bottom",bottom.toString()).putString("calibration_step",step.toString()).apply()
+    getSharedPreferences("price_action",MODE_PRIVATE).edit().putString("calibration_top",top.toString()).putString("calibration_bottom",bottom.toString()).putString("calibration_step",step.toString()).putString("calibration_source","manual").putBoolean("axisOcrCalibrated",false).apply()
     status.text="Price scale saved. Round-number analysis will activate on next minute."
    }else status.text="Invalid scale: top must be greater than bottom, both positive."
   }})
