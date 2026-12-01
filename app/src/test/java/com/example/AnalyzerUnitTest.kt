@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
+import com.example.analysis.SmartMoneySignalEngine
 import com.example.analysis.SupportResistanceDetector
 import com.example.analysis.TechnicalIndicatorEngine
 import com.example.model.AnalyzerMode
@@ -57,6 +58,9 @@ class AnalyzerUnitTest {
 
     assertEquals(SignalAction.CALL, result.signal)
     assertEquals(TrendDirection.BULLISH, result.trend)
+    assertFalse("SMC must not be mixed into indicator confirmation rows",
+      result.criteria.any { it.name.startsWith("SMC:") })
+    assertNotNull(result.smcSignal)
     assertTrue(
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
@@ -208,6 +212,22 @@ class AnalyzerUnitTest {
     )
 
     assertTrue(sr.allZones.isNotEmpty())
+  }
+
+  @Test
+  fun `independent SMC engine returns WAIT when candle history is insufficient`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).take(5)
+
+    val result = SmartMoneySignalEngine.evaluate(
+      candles = candles,
+      reliableInput = true,
+    )
+
+    assertEquals(SignalAction.WAIT, result.signal)
+    assertEquals(0, result.strengthPercent)
+    assertTrue(result.explanation.contains("reliable completed candles"))
   }
 
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
