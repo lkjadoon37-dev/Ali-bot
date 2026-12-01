@@ -441,6 +441,65 @@ private fun ZoneTile(
 }
 
 @Composable
+fun SmartMoneyEngineCard(
+  result: SignalAnalysisResult,
+  modifier: Modifier = Modifier,
+) {
+  val signalColor = when (result.smcSignal) {
+    SignalAction.CALL -> Color(0xFF00C853)
+    SignalAction.PUT -> Color(0xFFFF5252)
+    SignalAction.WAIT -> Color(0xFFFFB300)
+  }
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("smc_engine_card"),
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, signalColor.copy(alpha = 0.55f)),
+    tonalElevation = 2.dp,
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "INDEPENDENT SMC ENGINE",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = "${result.smcSignal.label}  ${result.smcConfidencePercent}%",
+          color = signalColor,
+          fontWeight = FontWeight.Bold,
+          fontFamily = JetBrainsMonoFontFamily,
+        )
+      }
+      Spacer(Modifier.height(8.dp))
+      Text(result.smcSummary, color = MaterialTheme.colorScheme.onSurface)
+      Spacer(Modifier.height(8.dp))
+      Text("Structure: ${result.smcStructure}", color = MaterialTheme.colorScheme.onSurface)
+      Text("Liquidity: ${result.smcLiquiditySweep}", color = MaterialTheme.colorScheme.onSurface)
+      Text(
+        "FVG: ${result.smcFvgDirection} ${if (result.smcFvgActive) "ACTIVE" else "INACTIVE"}",
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        "Order Block: ${result.smcOrderBlockDirection} ${if (result.smcOrderBlockRetested) "RETESTED" else "NOT RETESTED"}",
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+      Text(
+        "SMC points — Bull ${result.smcBullishPoints} : Bear ${result.smcBearishPoints}",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontFamily = JetBrainsMonoFontFamily,
+        style = MaterialTheme.typography.labelMedium,
+      )
+    }
+  }
+}
+
+@Composable
 fun ConfirmationCriteriaCard(
   result: SignalAnalysisResult,
   modifier: Modifier = Modifier,
