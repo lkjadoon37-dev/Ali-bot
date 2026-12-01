@@ -82,6 +82,7 @@ class ScreenAnalyzerService : Service() {
     private var tvStatus: TextView? = null
     private var tvFrames: TextView? = null
     private var tvSignal: TextView? = null
+    private var tvSmc: TextView? = null
     private var tvTrend: TextView? = null
     private var tvCandle: TextView? = null
 
@@ -582,7 +583,9 @@ class ScreenAnalyzerService : Service() {
                     }
 
                 val signalText =
-                    "${safeResult.signal.label} • ${safeResult.confidencePercent}%"
+                    "INDICATOR: ${safeResult.signal.label} • ${safeResult.confidencePercent}%"
+                val smcText =
+                    "SMC: ${safeResult.smcSignal.label} • ${safeResult.smcConfidencePercent}%"
 
                 val trendText = "TREND: ${safeResult.trend.name}"
                 val lastCandle = safeResult.candles.lastOrNull()
@@ -631,7 +634,8 @@ class ScreenAnalyzerService : Service() {
                             framesText,
                             signalText,
                             trendText,
-                            candleText
+                            candleText,
+                            smcText
                         )
 
                         updateForegroundNotification(statusText)
@@ -859,6 +863,7 @@ class ScreenAnalyzerService : Service() {
                 container.findViewWithTag("tvHudSignal")
             }
 
+        tvSmc = container.findViewWithTag("tvHudSmc")
         tvTrend = container.findViewWithTag("tvHudTrend")
         tvCandle = container.findViewWithTag("tvHudCandle")
 
@@ -914,6 +919,15 @@ class ScreenAnalyzerService : Service() {
             text = "ANALYZING..."
         }
 
+        val smcView = TextView(this).apply {
+            tag = "tvHudSmc"
+            setTextColor(0xFF00E676.toInt())
+            textSize = 17f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            text = "SMC: WAIT • 0%"
+            setPadding(0, 0, 0, 8)
+        }
+
         val trendView = TextView(this).apply {
             tag = "tvHudTrend"
             setTextColor(0xFF80CBC4.toInt())
@@ -942,6 +956,7 @@ class ScreenAnalyzerService : Service() {
         root.addView(statusView)
         root.addView(framesView)
         root.addView(signalView)
+        root.addView(smcView)
         root.addView(trendView)
         root.addView(candleView)
         root.addView(closeBtn)
@@ -954,11 +969,13 @@ class ScreenAnalyzerService : Service() {
         frames: String,
         signal: String,
         trend: String = "TREND: --",
-        candle: String = "LAST CANDLE: --"
+        candle: String = "LAST CANDLE: --",
+        smc: String = "SMC: WAIT • 0%"
     ) {
         tvStatus?.text = status
         tvFrames?.text = frames
         tvSignal?.text = signal
+        tvSmc?.text = smc
         tvTrend?.text = trend
         tvCandle?.text = candle
     }
@@ -975,6 +992,7 @@ class ScreenAnalyzerService : Service() {
         tvStatus = null
         tvFrames = null
         tvSignal = null
+        tvSmc = null
         tvTrend = null
         tvCandle = null
     }
