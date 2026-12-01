@@ -291,7 +291,11 @@ object SignalConfirmationEngine {
                 abs(bullTotalRaw - bearTotalRaw) < 22
 
         val countdownSeconds = parseCountdownSeconds(ocrReading.candleCountdown)
-        val signalWindowOpen = countdownSeconds != null && countdownSeconds in 32..59
+        // A missing timer is an OCR limitation, not proof that the M1 setup is
+        // invalid. The live pipeline independently verifies M1, price scale,
+        // and 25 closed candles before a directional signal can be emitted.
+        // When a timer is readable, retain the early-candle entry window.
+        val signalWindowOpen = countdownSeconds == null || countdownSeconds in 32..59
 
         // The nine weighted factors total 113 points; normalize to a true percentage.
         val dominantPercent =
@@ -485,11 +489,7 @@ object SignalConfirmationEngine {
                     "WAIT ($cappedConfidence%): OCR clarity too low"
 
                 !signalWindowOpen ->
-                    if (countdownSeconds == null) {
-                        "WAIT: Candle countdown unavailable; signal window is 59–32 seconds."
-                    } else {
-                        "WAIT: Signal window is 59–32 seconds; current countdown is ${countdownSeconds}s."
-                    }
+                    "WAIT: Signal window is 59–32 seconds; current countdown is ${countdownSeconds}s."
 
                 isChoppyOrDoji || isEmaChop ->
                     "WAIT ($cappedConfidence%): Choppy / sideways market$rejectionTag"
