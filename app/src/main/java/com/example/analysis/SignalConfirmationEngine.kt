@@ -14,7 +14,7 @@ import kotlin.math.abs
 object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 65
-    private const val MIN_REQUIRED_CANDLES = 50
+    private const val MIN_REQUIRED_CANDLES = 12
 
     fun evaluate(
         candles: List<Candle>,
@@ -125,16 +125,28 @@ object SignalConfirmationEngine {
         }
 
         // 3. EMA 50 TREND FILTER
-        val ema50Bull =
-            lastCandle.close > indicators.currentEma50 &&
-                indicators.currentEma50 >= indicators.previousEma50
+        // EMA 50 is not reliable with a short visible history. Do not block
+        // a valid M1 analysis merely because 50 candles are not on screen.
+        // When fewer than 50 candles are available, temporarily skip this
+        // filter; the remaining indicator confirmations still apply.
+        val ema50HistoryReady = candles.size >= 50
 
-        val ema50Bear =
-            lastCandle.close < indicators.currentEma50 &&
-                indicators.currentEma50 <= indicators.previousEma50
+        val ema50Bull = !ema50HistoryReady ||
+            (
+                lastCandle.close > indicators.currentEma50 &&
+                    indicators.currentEma50 >= indicators.previousEma50
+            )
 
-        val ema50ScoreBull = if (ema50Bull) 10 else 0
-        val ema50ScoreBear = if (ema50Bear) 10 else 0
+        val ema50Bear = !ema50HistoryReady ||
+            (
+                lastCandle.close < indicators.currentEma50 &&
+                    indicators.currentEma50 <= indicators.previousEma50
+            )
+
+        val ema50ScoreBull =
+            if (ema50HistoryReady && ema50Bull) 10 else 0
+        val ema50ScoreBear =
+            if (ema50HistoryReady && ema50Bear) 10 else 0
 
         // 4. RSI 14
         val rsi = indicators.rsi14
@@ -355,7 +367,9 @@ object SignalConfirmationEngine {
             ),
             CriterionEvaluation(
                 name = "EMA 50 Trend Filter",
-                detail = if (ema50Bull) {
+                detail = if (!ema50HistoryReady) {
+                    "EMA 50 filter skipped: 50-candle history not available"
+                } else if (ema50Bull) {
                     "Price above rising EMA 50"
                 } else if (ema50Bear) {
                     "Price below falling EMA 50"
@@ -445,7 +459,7 @@ object SignalConfirmationEngine {
 
             SignalAction.WAIT -> when {
                 unreliableData ->
-                    "WAIT: Need at least 50 reliable screen candles."
+                    "WAIT: Need at least 12 reliable completed screen candles."
 
                 !ocrClear ->
                     "WAIT ($cappedConfidence%): OCR clarity too low"
