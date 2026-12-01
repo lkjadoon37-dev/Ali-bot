@@ -29,8 +29,8 @@ class MainActivity:ComponentActivity(){
   root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager;launcher.launch(m.createScreenCaptureIntent())}})
   root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));status.text="Scanner stopped"}})
   root.addView(TextView(this).apply{text="\nROUND NUMBER CALIBRATION";textSize=16f})
-  val topInput=EditText(this).apply{hint="Chart top price (visible top scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
-  val bottomInput=EditText(this).apply{hint="Chart bottom price (visible bottom scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  val topInput=EditText(this).apply{hint="Chart top price (top edge of candle chart area)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  val bottomInput=EditText(this).apply{hint="Chart bottom price (bottom edge of candle chart area)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
   val stepInput=EditText(this).apply{hint="Round-number step (e.g. 0.005)";setText("0.005");inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
   root.addView(topInput);root.addView(bottomInput);root.addView(stepInput)
   root.addView(Button(this).apply{text="SAVE PRICE SCALE";setOnClickListener{
@@ -42,7 +42,7 @@ class MainActivity:ComponentActivity(){
   }})
   signal=TextView(this).apply{text="WAIT";textSize=38f;setPadding(0,28,0,8)};root.addView(signal)
   details=TextView(this).apply{textSize=15f;text="No closed-candle signal yet."};root.addView(details)
-  root.addView(TextView(this).apply{text="\nOne decision is locked on the first captured frame after each phone-clock minute boundary. The phone clock must align with the broker candle clock. Pressure is estimated from candle shape, not actual volume. Round-number analysis needs calibrated real prices and is not yet active in screen capture.";textSize=12f})
+  root.addView(TextView(this).apply{text="\nOne decision is locked on the first captured frame after each phone-clock minute boundary. Phone and broker candle clocks must align. Save the top and bottom prices matching the chart-area crop edges to enable Round Number analysis. Pressure and confidence are estimates from screen price movement, not actual volume or proven win probability.";textSize=12f})
   setContentView(ScrollView(this).apply{addView(root)});handler.post(poll)
  }
  private val poll=object:Runnable{override fun run(){val p=getSharedPreferences("price_action",MODE_PRIVATE);if(p.getBoolean("screenConnected",false)){val d=p.getString("direction","WAIT")?:"WAIT";signal.text=d+if(d=="WAIT")"" else "  "+p.getInt("confidence",0)+"%";status.text="Scanner connected • candles detected: "+p.getInt("detectedCandles",0);details.text="Candle: "+p.getString("candleType","WAITING")+"\nEstimated buying pressure: "+p.getInt("buy",0)+"%\nEstimated selling pressure: "+p.getInt("sell",0)+"%\nRound-number event: "+p.getString("roundNumberEvent","NOT CALIBRATED")+"\nReasons: "+p.getString("reasons","Waiting for minute boundary")};handler.postDelayed(this,500L)}}
