@@ -4,7 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.LatinTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 internal data class PriceAxisTick(val price:Double,val centerY:Int)
 
@@ -18,7 +18,7 @@ internal class PriceAxisOcr {
         recognizer.process(image)
             .addOnSuccessListener { result ->
                 val ticks=result.textBlocks.flatMap{it.lines}.mapNotNull{line->
-                    val match=pricePattern.find(line.text.replace(' ',''))
+                    val match=pricePattern.find(line.text.replace(" ", ""))
                     val box:Rect?=line.boundingBox
                     val value=match?.groupValues?.getOrNull(1)?.replace(',','.')?.toDoubleOrNull()
                     if(value!=null && box!=null) PriceAxisTick(value,box.centerY()) else null
