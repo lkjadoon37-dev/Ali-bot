@@ -7,13 +7,15 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Pure price-action engine. It does not use indicators, SMC, volume or external signals.
- * Inputs are relative OHLC values. Price levels are optional and must be calibrated by the user.
+ * Pure Price Action engine. Uses candle structure and OHLC-derived context only.
+ * No EMA, RSI, MACD, Stochastic, SMC, volume or external signal scores.
  */
 class PriceActionEngine(
     private val roundStep: Double = 0.005,
     private val roundToleranceFraction: Double = 0.12
 ) {
+    private val contextAnalyzer = PriceActionContextAnalyzer()
+
     fun analyze(current: Candle, previous: List<Candle>, priceScaleCalibrated: Boolean = false, intrabar: IntrabarPressureSnapshot? = null): Signal {
         val reasons = mutableListOf<String>()
         val range = current.range
@@ -21,12 +23,10 @@ class PriceActionEngine(
         val upperRatio = current.upperWick / range
         val lowerRatio = current.lowerWick / range
         val closePos = current.closeLocation
-
         var bull = 0.0
         var bear = 0.0
         var candleType = "MIXED"
 
-        // One-sided momentum / Marubozu-like candle.
         if (bodyRatio >= 0.78 && upperRatio <= 0.12 && lowerRatio <= 0.12) {
             if (current.bullish) { bull += 42; candleType = "BULLISH ONE-SIDED MOMENTUM"; reasons += "Large bullish body with very small wicks" }
             else if (current.bearish) { bear += 42; candleType = "BEARISH ONE-SIDED MOMENTUM"; reasons += "Large bearish body with very small wicks" }
@@ -34,14 +34,11 @@ class PriceActionEngine(
             if (current.bullish) bull += 12
             if (current.bearish) bear += 12
         }
-
-        // Close location and rejection.
         if (closePos >= 0.82) { bull += 18; reasons += "Close near candle high" }
         if (closePos <= 0.18) { bear += 18; reasons += "Close near candle low" }
         if (lowerRatio >= 0.45 && closePos >= 0.60) { bull += 24; candleType = "BULLISH REJECTION"; reasons += "Long lower wick rejected lower prices" }
         if (upperRatio >= 0.45 && closePos <= 0.40) { bear += 24; candleType = "BEARISH REJECTION"; reasons += "Long upper wick rejected higher prices" }
 
-        // Engulfing and range expansion, using only the prior candle.
         val prev = previous.lastOrNull()
         if (prev != null) {
             if (current.bullish && prev.bearish && current.open <= prev.close && current.close >= prev.open) {
@@ -56,8 +53,6 @@ class PriceActionEngine(
                 reasons += "Current range expanded versus recent candles"
             }
         }
-
-        // Intrabar pressure is estimated from successive screen-frame prices, never actual volume.
         if (intrabar != null && intrabar.totalMoves >= 4) {
             when {
                 intrabar.upRatio >= 0.68 -> { bull += 18; reasons += "Intrabar price updates favored buyers" }
@@ -78,7 +73,13 @@ class PriceActionEngine(
             }
         }
 
-        // Round-number proximity and reaction are only valid with calibrated real prices.
+        // Additional price-only context: repeated horizontal levels, break/retests,
+        // trendline reactions, compressed candle clusters and reaction confirmation.
+        val context = contextAnalyzer.analyze(current, previous)
+        bull += context.bull
+        bear += context.bear
+        reasons += context.reasons
+
         var roundEvent = "NOT CALIBRATED"
         if (priceScaleCalibrated && roundStep > 0.0) {
             val nearest = (current.close / roundStep).roundToInt() * roundStep
@@ -101,12 +102,8 @@ class PriceActionEngine(
                 }
             }
         }
-
-        // Pressure is an OHLC-derived estimate, never actual traded volume/order flow.
-        val total = (bull + bear).coerceAtLeast(1.0)
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
-
         val difference = bull - bear
         val direction = when {
             difference >= 24 && bull >= 34 -> Direction.CALL
