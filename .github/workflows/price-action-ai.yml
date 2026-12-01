@@ -1,7 +1,7 @@
 name: Price Action AI APK
 on:
   push:
-    branches: [ "main", "price-action-ai" ]
+    branches: [ "main", "price-action-ai", "feat/price-action-scanner-integration" ]
     paths:
       - "price-action-ai/**"
       - ".github/workflows/price-action-ai.yml"
