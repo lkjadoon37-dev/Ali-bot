@@ -84,6 +84,8 @@ class ScreenAnalyzerService : Service() {
     private var tvSignal: TextView? = null
     private var tvTrend: TextView? = null
     private var tvCandle: TextView? = null
+    private var tvSmc: TextView? = null
+    private var tvReversal: TextView? = null
 
     private var foregroundMonitorStarted = false
 
@@ -616,6 +618,18 @@ class ScreenAnalyzerService : Service() {
                     "LAST CANDLE: NO DATA"
                 }
 
+                val smcText = buildString {
+                    append("SMC: ${safeResult.smcSignal.label} • ${safeResult.smcConfidencePercent}%")
+                    append("\\n${safeResult.smcStructure}")
+                    append("\\n${safeResult.smcDecisionSummary}")
+                }
+
+                val reversalText = buildString {
+                    append("REVERSAL: ${safeResult.reversalSignal.label} • ${safeResult.reversalConfidencePercent}%")
+                    append("\\n${safeResult.reversalPhase}")
+                    append("\\n${safeResult.reversalSummary}")
+                }
+
                 val statusText =
                     "$pairText • ${safeResult.mode.label}"
 
@@ -629,7 +643,9 @@ class ScreenAnalyzerService : Service() {
                             framesText,
                             signalText,
                             trendText,
-                            candleText
+                            candleText,
+                            smcText,
+                            reversalText
                         )
 
                         updateForegroundNotification(statusText)
@@ -859,6 +875,8 @@ class ScreenAnalyzerService : Service() {
 
         tvTrend = container.findViewWithTag("tvHudTrend")
         tvCandle = container.findViewWithTag("tvHudCandle")
+        tvSmc = container.findViewWithTag("tvHudSmc")
+        tvReversal = container.findViewWithTag("tvHudReversal")
 
         val closeView: View? =
             if (closeId != 0) {
@@ -928,6 +946,24 @@ class ScreenAnalyzerService : Service() {
             setPadding(0, 0, 0, 8)
         }
 
+        val smcView = TextView(this).apply {
+            tag = "tvHudSmc"
+            setTextColor(0xFF80CBC4.toInt())
+            textSize = 13f
+            maxLines = 3
+            text = "SMC: WAIT • 0%\\nWaiting for structure"
+            setPadding(0, 0, 0, 8)
+        }
+
+        val reversalView = TextView(this).apply {
+            tag = "tvHudReversal"
+            setTextColor(0xFFFFCC80.toInt())
+            textSize = 13f
+            maxLines = 3
+            text = "REVERSAL: WAIT • 0%\\nWaiting for reversal conditions"
+            setPadding(0, 0, 0, 8)
+        }
+
         val closeBtn = ImageButton(this).apply {
             tag = "btnHudClose"
             contentDescription = "Hide HUD"
@@ -942,6 +978,8 @@ class ScreenAnalyzerService : Service() {
         root.addView(signalView)
         root.addView(trendView)
         root.addView(candleView)
+        root.addView(smcView)
+        root.addView(reversalView)
         root.addView(closeBtn)
 
         return root
@@ -952,13 +990,17 @@ class ScreenAnalyzerService : Service() {
         frames: String,
         signal: String,
         trend: String = "TREND: --",
-        candle: String = "LAST CANDLE: --"
+        candle: String = "LAST CANDLE: --",
+        smc: String = "SMC: WAIT • 0%\\nWaiting for structure",
+        reversal: String = "REVERSAL: WAIT • 0%\\nWaiting for reversal conditions"
     ) {
         tvStatus?.text = status
         tvFrames?.text = frames
         tvSignal?.text = signal
         tvTrend?.text = trend
         tvCandle?.text = candle
+        tvSmc?.text = smc
+        tvReversal?.text = reversal
     }
 
     private fun removeHudOverlay() {
@@ -975,6 +1017,8 @@ class ScreenAnalyzerService : Service() {
         tvSignal = null
         tvTrend = null
         tvCandle = null
+        tvSmc = null
+        tvReversal = null
     }
 
     private fun stopCaptureResources() {
