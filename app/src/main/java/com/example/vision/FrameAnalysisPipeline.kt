@@ -259,11 +259,23 @@ class FrameAnalysisPipeline(
             result.currentPrice
         }
 
+        val detectedTimeframe = effectiveOcr.timeframeLabel.trim()
+        val hasDetectedTimeframe =
+            detectedTimeframe.isNotBlank() &&
+                !detectedTimeframe.equals("UNKNOWN", ignoreCase = true)
+
+        // A positively detected non-M1 timeframe invalidates all M1 engines.
+        // An unreadable timeframe is different: keep scale-independent SMC and
+        // Reversal analysis alive, but hold the Indicator Engine until M1 is
+        // positively verified. This avoids false M1 trades without hiding
+        // independent structure information.
         val isWrongLiveTimeframe =
             isLiveMode &&
-                !effectiveOcr.timeframeLabel
-                    .trim()
-                    .equals("M1", ignoreCase = true)
+                hasDetectedTimeframe &&
+                !detectedTimeframe.equals("M1", ignoreCase = true)
+
+        val isUnverifiedLiveTimeframe =
+            isLiveMode && !hasDetectedTimeframe
 
         val finalResult = when {
             isWrongLiveTimeframe -> {
@@ -283,6 +295,16 @@ class FrameAnalysisPipeline(
                     reversalEarlyWarning = false,
                     reversalConfirmed = false,
                     reversalSummary = "Reversal $reason"
+                )
+            }
+
+            isUnverifiedLiveTimeframe -> {
+                result.copy(
+                    signal = SignalAction.WAIT,
+                    confidencePercent = 0,
+                    decisionSummary =
+                        "WAIT: Timeframe unreadable. Confirm M1 on the Quotex chart. " +
+                            "SMC and Reversal remain independently analyzed.",
                 )
             }
 
