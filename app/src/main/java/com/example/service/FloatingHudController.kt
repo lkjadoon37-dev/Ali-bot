@@ -327,6 +327,29 @@ fun FloatingHudContent(
       )
 
       HudRow(
+        label = "EMA 9 value",
+        value = result?.let { String.format("%.6f", it.indicators.currentEma9) } ?: "--",
+      )
+
+      HudRow(
+        label = "EMA 21 value",
+        value = result?.let { String.format("%.6f", it.indicators.currentEma21) } ?: "--",
+      )
+
+      HudRow(
+        label = "RSI 14 zone",
+        value = result?.let {
+          when {
+            it.indicators.rsi14 >= 70.0 -> "Overbought"
+            it.indicators.rsi14 <= 30.0 -> "Oversold"
+            it.indicators.rsi14 > 50.0 -> "Bullish side"
+            it.indicators.rsi14 < 50.0 -> "Bearish side"
+            else -> "Neutral"
+          }
+        } ?: "Waiting",
+      )
+
+      HudRow(
         label = "MACD",
         value =
           result?.let {
@@ -334,6 +357,56 @@ fun FloatingHudContent(
             else if (it.indicators.macdHistogram < 0) "Bearish"
             else "Neutral"
           } ?: "Waiting",
+      )
+
+      HudRow(
+        label = "Stochastic K/D",
+        value = result?.let {
+          String.format("%.1f / %.1f", it.indicators.currentStochasticK, it.indicators.currentStochasticD)
+        } ?: "--",
+      )
+
+      Spacer(Modifier.height(6.dp))
+      HudSectionTitle("THREE INDEPENDENT ENGINE SIGNALS")
+
+      HudRow(
+        label = "INDICATOR",
+        value = result?.let { "${it.signal.label} • ${it.confidencePercent}%" } ?: "WAIT • --%",
+        valueColor = signalTint(result?.signal),
+      )
+      HudRow(
+        label = "Indicator reason",
+        value = result?.decisionSummary ?: "Waiting for indicator data",
+      )
+
+      HudRow(
+        label = "SMC ENGINE",
+        value = result?.let { "${it.smcSignal.label} • ${it.smcConfidencePercent}%" } ?: "WAIT • --%",
+        valueColor = signalTint(result?.smcSignal),
+      )
+      HudRow(
+        label = "SMC structure",
+        value = result?.smcStructure ?: "Waiting for structure",
+        valueColor = Color(0xFF38BDF8),
+      )
+      HudRow(
+        label = "SMC reason",
+        value = result?.smcDecisionSummary ?: "Waiting for SMC analysis",
+      )
+
+      HudRow(
+        label = "REVERSAL ENGINE",
+        value = result?.let { "${it.reversalSignal.label} • ${it.reversalConfidencePercent}%" } ?: "WAIT • --%",
+        valueColor = signalTint(result?.reversalSignal),
+      )
+      HudRow(
+        label = "Reversal phase",
+        value = result?.reversalPhase ?: "Waiting for reversal",
+        valueColor = Color(0xFFFFCC80),
+      )
+      HudRow(
+        label = "Reversal reason",
+        value = result?.reversalSummary ?: "Waiting for reversal analysis",
       )
 
       Spacer(Modifier.height(6.dp))
@@ -510,6 +583,13 @@ fun FloatingHudContent(
     }
   }
 }
+
+private fun signalTint(signal: SignalAction?): Color =
+  when (signal) {
+    SignalAction.CALL -> Color(0xFF00E676)
+    SignalAction.PUT -> Color(0xFFFF3D57)
+    SignalAction.WAIT, null -> Color(0xFFFFB300)
+  }
 
 @Composable
 private fun HudSectionTitle(title: String) {
