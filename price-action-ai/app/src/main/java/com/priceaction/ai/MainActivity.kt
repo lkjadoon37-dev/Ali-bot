@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.widget.Button
+import android.widget.EditText
+import android.text.InputType
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,6 +28,18 @@ class MainActivity:ComponentActivity(){
   status=TextView(this).apply{text="Screen scanner not connected";textSize=16f;setPadding(0,28,0,18)};root.addView(status)
   root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager;launcher.launch(m.createScreenCaptureIntent())}})
   root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));status.text="Scanner stopped"}})
+  root.addView(TextView(this).apply{text="\nROUND NUMBER CALIBRATION";textSize=16f})
+  val topInput=EditText(this).apply{hint="Chart top price (visible top scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  val bottomInput=EditText(this).apply{hint="Chart bottom price (visible bottom scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  val stepInput=EditText(this).apply{hint="Round-number step (e.g. 0.005)";setText("0.005");inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
+  root.addView(topInput);root.addView(bottomInput);root.addView(stepInput)
+  root.addView(Button(this).apply{text="SAVE PRICE SCALE";setOnClickListener{
+   val top=topInput.text.toString().toDoubleOrNull();val bottom=bottomInput.text.toString().toDoubleOrNull();val step=stepInput.text.toString().toDoubleOrNull()
+   if(top!=null&&bottom!=null&&step!=null&&top>bottom&&bottom>0&&step>0){
+    getSharedPreferences("price_action",MODE_PRIVATE).edit().putString("calibration_top",top.toString()).putString("calibration_bottom",bottom.toString()).putString("calibration_step",step.toString()).apply()
+    status.text="Price scale saved. Round-number analysis will activate on next minute."
+   }else status.text="Invalid scale: top must be greater than bottom, both positive."
+  }})
   signal=TextView(this).apply{text="WAIT";textSize=38f;setPadding(0,28,0,8)};root.addView(signal)
   details=TextView(this).apply{textSize=15f;text="No closed-candle signal yet."};root.addView(details)
   root.addView(TextView(this).apply{text="\nOne decision is locked on the first captured frame after each phone-clock minute boundary. The phone clock must align with the broker candle clock. Pressure is estimated from candle shape, not actual volume. Round-number analysis needs calibrated real prices and is not yet active in screen capture.";textSize=12f})
