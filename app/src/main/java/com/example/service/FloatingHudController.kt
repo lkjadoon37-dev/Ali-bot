@@ -261,7 +261,7 @@ fun FloatingHudContent(
           fontSize = 16.sp,
         )
 
-        val tf = result?.timeframeLabel ?: "M1"
+        val tf = result?.timeframeLabel?.takeIf { it.isNotBlank() } ?: "UNKNOWN"
         val cd =
           result?.candleCountdown?.let { " • $it" } ?: ""
 
