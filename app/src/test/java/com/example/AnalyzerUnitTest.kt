@@ -322,7 +322,7 @@ class AnalyzerUnitTest {
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     )
 
-    fun evaluateAt(countdown: String): SignalAction {
+    fun evaluateAt(countdown: String?): SignalAction {
       val ocr = OcrFrameReading(
         pairName = "WINDOW-TEST-PAIR",
         isOtc = false,
@@ -346,6 +346,11 @@ class AnalyzerUnitTest {
     assertEquals(SignalAction.CALL, evaluateAt("00:59"))
     assertEquals(SignalAction.CALL, evaluateAt("00:32"))
     assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+    assertEquals(
+      "Missing timer OCR must not block an otherwise validated M1 setup",
+      SignalAction.CALL,
+      evaluateAt(null)
+    )
   }
 
   @Test
