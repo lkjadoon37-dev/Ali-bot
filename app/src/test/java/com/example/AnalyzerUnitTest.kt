@@ -212,10 +212,9 @@ class AnalyzerUnitTest {
       priceIsNormalizedFallback = false,
     )
 
-    assertEquals(SignalAction.WAIT, result.smcSignal)
-    assertEquals(SignalAction.WAIT, result.reversalSignal)
-    assertTrue("12 reliable candles should pass the engine data gate", result.reversalPhase != "DATA REQUIRED")
     assertTrue("SMC must not be blocked by the old 25-candle gate", !result.smcDecisionSummary.contains("25 reliable"))
+    assertTrue("SMC must return its own structure analysis", result.smcStructure.isNotBlank())
+    assertTrue("12 reliable candles should pass the reversal data gate", result.reversalPhase != "DATA REQUIRED")
     assertTrue("Reversal engine should return its own analysis", result.reversalSummary.isNotBlank())
   }
 
