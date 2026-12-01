@@ -19,9 +19,10 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.priceaction.ai.analysis.PriceActionEngine
 import com.priceaction.ai.analysis.PriceScaleCalibration
+import com.priceaction.ai.analysis.IntrabarPressureTracker
 class ScreenCaptureService:Service(){
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null;private var thread:HandlerThread?=null
- private var lastDeviceMinute=-1L;private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine()
+ private var lastDeviceMinute=-1L;private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   createChannel();startForeground(71,notification("Screen analysis is active"))
@@ -44,7 +45,7 @@ class ScreenCaptureService:Service(){
     val chart=Bitmap.createBitmap(bitmap,0,0,image.width,image.height)
     try{
      val candles=sampler.sample(chart);val now=System.currentTimeMillis()/60000L;val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
-     if(lastDeviceMinute==-1L)lastDeviceMinute=now else if(now!=lastDeviceMinute){
+     if(lastDeviceMinute==-1L){lastDeviceMinute=now;if(candles.isNotEmpty())pressureTracker.update(candles.last())} else if(now!=lastDeviceMinute){
       if(candles.size>=2){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
        val top=prefsNow.getString("calibration_top","")?.toDoubleOrNull()
        val bottom=prefsNow.getString("calibration_bottom","")?.toDoubleOrNull()
@@ -54,10 +55,14 @@ class ScreenCaptureService:Service(){
        val rawHistory=candles.dropLast(2).takeLast(20)
        val closed=if(calibration!=null) calibration.toRealPrice(rawClosed) else rawClosed
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
-       val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null)
+       val pressure=pressureTracker.snapshot()
+       val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null,pressure)
        prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
       }else prefs.edit().putString("direction","WAIT").putString("reasons","Not enough candles at minute boundary").putLong("lastSignalMinute",now).apply()
       lastDeviceMinute=now
+      pressureTracker.reset();if(candles.isNotEmpty())pressureTracker.update(candles.last())
+     } else if(candles.isNotEmpty()) {
+      pressureTracker.update(candles.last())
      }
      prefs.edit().putBoolean("screenConnected",true).putInt("detectedCandles",candles.size).putLong("lastFrameMinute",now).apply()
     }finally{chart.recycle()}
