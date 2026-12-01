@@ -378,9 +378,10 @@ object SignalConfirmationEngine {
                 },
                 scoreEarned = if (isBullCandidate) ema50ScoreBull else ema50ScoreBear,
                 maxScore = 10,
-                passed = if (isBullCandidate) ema50Bull else ema50Bear,
-                bullishAligned = ema50Bull,
-                bearishAligned = ema50Bear,
+                passed = ema50HistoryReady &&
+                    (if (isBullCandidate) ema50Bull else ema50Bear),
+                bullishAligned = ema50HistoryReady && ema50Bull,
+                bearishAligned = ema50HistoryReady && ema50Bear,
             ),
             CriterionEvaluation(
                 name = "RSI 14",
