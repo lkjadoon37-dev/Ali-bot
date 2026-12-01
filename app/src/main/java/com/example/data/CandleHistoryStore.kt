@@ -18,12 +18,13 @@ class CandleHistoryStore(context: Context) {
         val normalizedPair = pairName.trim().uppercase(Locale.US)
         if (normalizedPair.isBlank() || incoming.isEmpty()) return emptyList()
 
-        val key = "pair_" + normalizedPair.hashCode().toUInt().toString(16)
+        val safePairKey = normalizedPair.replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+        val key = "pair_" + safePairKey
         val existing = readCandles(key)
         val merged = CandleHistoryBuffer.merge(existing, incoming)
         if (merged != existing) {
             writeCandles(key, merged)
-            preferences.edit().putString(key + "_name", normalizedPair).apply()
+            preferences.edit().putString(key + "_name", normalizedPair).commit()
         }
         return merged
     }
@@ -67,6 +68,6 @@ class CandleHistoryStore(context: Context) {
                     .put("c", candle.close)
             )
         }
-        preferences.edit().putString(key, array.toString()).apply()
+        preferences.edit().putString(key, array.toString()).commit()
     }
 }
