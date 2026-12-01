@@ -387,7 +387,28 @@ fun FloatingHudContent(
       )
 
       Spacer(Modifier.height(6.dp))
-      HudSectionTitle("SMART MONEY CONCEPTS")
+      HudSectionTitle("INDEPENDENT SMC ENGINE")
+
+      HudRow(
+        label = "SMC Signal",
+        value = result?.let {
+          "${it.smcSignal.label} • ${it.smcConfidencePercent}%"
+        } ?: "Waiting",
+        valueColor = when (result?.smcSignal) {
+          SignalAction.CALL -> Color(0xFF00E676)
+          SignalAction.PUT -> Color(0xFFFF3D57)
+          else -> Color(0xFFFFB300)
+        },
+      )
+
+      HudRow(
+        label = "SMC Points",
+        value = result?.let {
+          "Bull ${it.smcBullishPoints} : Bear ${it.smcBearishPoints}"
+        } ?: "--",
+      )
+
+      HudSectionTitle("SMART MONEY DETAILS")
 
       HudRow(
         label = "Structure",

@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
+import com.example.analysis.SmartMoneySignalEngine
+import com.example.analysis.ReversalDetectionEngine
 import com.example.analysis.SupportResistanceDetector
 import com.example.analysis.TechnicalIndicatorEngine
 import com.example.model.AnalyzerMode
@@ -57,6 +59,9 @@ class AnalyzerUnitTest {
 
     assertEquals(SignalAction.CALL, result.signal)
     assertEquals(TrendDirection.BULLISH, result.trend)
+    assertFalse("SMC must not be mixed into indicator confirmation rows",
+      result.criteria.any { it.name.startsWith("SMC:") })
+    assertNotNull(result.smcSignal)
     assertTrue(
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
@@ -208,6 +213,74 @@ class AnalyzerUnitTest {
     )
 
     assertTrue(sr.allZones.isNotEmpty())
+  }
+
+  @Test
+  fun `independent SMC engine returns WAIT when candle history is insufficient`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).take(5)
+
+    val result = SmartMoneySignalEngine.evaluate(
+      candles = candles,
+      reliableInput = true,
+    )
+
+    assertEquals(SignalAction.WAIT, result.signal)
+    assertEquals(0, result.strengthPercent)
+    assertTrue(result.explanation.contains("reliable completed candles"))
+  }
+
+  @Test
+  fun `reversal engine waits when candle history is insufficient`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).take(10)
+    val indicators = TechnicalIndicatorEngine.analyze(
+      SampleChartGenerator.buildCandlesForScenario(
+        SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+      )
+    )
+    val result = ReversalDetectionEngine.evaluate(
+      candles = candles,
+      indicators = indicators,
+      reliableInput = true,
+    )
+    assertEquals(SignalAction.WAIT, result.signal)
+    assertEquals("INSUFFICIENT DATA", result.phase)
+    assertEquals(0, result.confidencePercent)
+  }
+
+  @Test
+  fun `reversal engine confirms bullish sweep and engulfing reversal independently`() {
+    val candles = buildList {
+      repeat(18) { i ->
+        val open = 100.0 - i
+        add(com.example.model.Candle(
+          index = i,
+          open = open,
+          high = open + 1.0,
+          low = open - 2.0,
+          close = open - 1.0,
+        ))
+      }
+      add(com.example.model.Candle(
+        index = 18, open = 82.0, high = 83.0, low = 80.0, close = 81.0
+      ))
+      add(com.example.model.Candle(
+        index = 19, open = 80.5, high = 85.0, low = 79.5, close = 84.0
+      ))
+    }
+    val indicators = TechnicalIndicatorEngine.analyze(candles)
+    val result = ReversalDetectionEngine.evaluate(
+      candles = candles,
+      indicators = indicators,
+      reliableInput = true,
+    )
+    assertEquals(SignalAction.CALL, result.signal)
+    assertEquals("CONFIRMED REVERSAL", result.phase)
+    assertTrue(result.evidence.any { it.contains("liquidity sweep") })
+    assertTrue(result.evidence.any { it.contains("engulfing") })
   }
 
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {

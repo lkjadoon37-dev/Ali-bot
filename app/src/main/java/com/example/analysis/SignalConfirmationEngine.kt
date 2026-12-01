@@ -58,15 +58,25 @@ object SignalConfirmationEngine {
             atr = indicators.atr,
         )
 
-        val smartMoney = SmartMoneyAnalyzer.analyze(candles)
+        // Independent SMC engine: candle-structure-only decision.
+        // Its output is displayed separately and is not used in indicator scoring.
+        val smcResult = SmartMoneySignalEngine.evaluate(
+            candles = candles,
+            reliableInput = mode != AnalyzerMode.OCR_FALLBACK &&
+                !ocrReading.usedFallback &&
+                (!priceIsNormalizedFallback || mode == AnalyzerMode.SAMPLE_SCENARIO),
+        )
+        val smartMoney = smcResult.snapshot
 
-        val smcBullConfirmed =
-            smartMoney.bullishPoints >= 2 &&
-                smartMoney.bullishPoints > smartMoney.bearishPoints
-
-        val smcBearConfirmed =
-            smartMoney.bearishPoints >= 2 &&
-                smartMoney.bearishPoints > smartMoney.bullishPoints
+        // Independent reversal engine: candle reversals + RSI divergence only.
+        // Its output never gates or changes the indicator/SMC signals.
+        val reversalResult = ReversalDetectionEngine.evaluate(
+            candles = candles,
+            indicators = indicators,
+            reliableInput = mode != AnalyzerMode.OCR_FALLBACK &&
+                !ocrReading.usedFallback &&
+                (!priceIsNormalizedFallback || mode == AnalyzerMode.SAMPLE_SCENARIO),
+        )
 
         val lastCandle = candles.last()
 
@@ -306,8 +316,7 @@ object SignalConfirmationEngine {
                 emaScoreBull >= 9 &&
                 ema50Bull &&
                 rsiBull &&
-                macdBull &&
-                smcBullConfirmed ->
+                macdBull ->
                 SignalAction.CALL
 
             !isBullCandidate &&
@@ -315,8 +324,7 @@ object SignalConfirmationEngine {
                 emaScoreBear >= 9 &&
                 ema50Bear &&
                 rsiBear &&
-                macdBear &&
-                smcBearConfirmed ->
+                macdBear ->
                 SignalAction.PUT
 
             else -> SignalAction.WAIT
@@ -433,30 +441,15 @@ object SignalConfirmationEngine {
                 passed = ocrClear,
                 bullishAligned = ocrClear,
                 bearishAligned = ocrClear,
-            ),
-            CriterionEvaluation(
-                name = "SMC: BOS / CHoCH / Sweep / FVG / Order Block",
-                detail =
-                    "${smartMoney.structure} | ${smartMoney.liquiditySweep} | " +
-                        "FVG: ${smartMoney.fvg?.direction?.name ?: "NONE"} | " +
-                        "OB: ${smartMoney.orderBlock?.direction?.name ?: "NONE"}",
-                scoreEarned = maxOf(
-                    smartMoney.bullishPoints,
-                    smartMoney.bearishPoints,
-                ).coerceAtMost(5),
-                maxScore = 5,
-                passed = smcBullConfirmed || smcBearConfirmed,
-                bullishAligned = smcBullConfirmed,
-                bearishAligned = smcBearConfirmed,
-            ),
+            )
         )
 
         val summaryText = when (finalSignal) {
             SignalAction.CALL ->
-                "CALL confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
+                "INDICATOR CALL confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD$rejectionTag"
 
             SignalAction.PUT ->
-                "PUT confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD + SMC$rejectionTag"
+                "INDICATOR PUT confirmed at $cappedConfidence%: EMA 9/21/50 + RSI + MACD$rejectionTag"
 
             SignalAction.WAIT -> when {
                 unreliableData ->
@@ -488,12 +481,6 @@ object SignalConfirmationEngine {
 
                 !isBullCandidate && !macdBear ->
                     "WAIT ($cappedConfidence%): MACD bearish confirmation missing"
-
-                isBullCandidate && !smcBullConfirmed ->
-                    "WAIT ($cappedConfidence%): Bullish SMC confirmation missing"
-
-                !isBullCandidate && !smcBearConfirmed ->
-                    "WAIT ($cappedConfidence%): Bearish SMC confirmation missing"
 
                 else ->
                     "WAIT ($cappedConfidence%): Full confirmation below 65%$rejectionTag"
@@ -540,6 +527,13 @@ object SignalConfirmationEngine {
             smcBullishPoints = smartMoney.bullishPoints,
             smcBearishPoints = smartMoney.bearishPoints,
             smcSummary = smartMoney.summary,
+            smcSignal = smcResult.signal,
+            smcConfidencePercent = smcResult.strengthPercent,
+            reversalSignal = reversalResult.signal,
+            reversalPhase = reversalResult.phase,
+            reversalConfidencePercent = reversalResult.confidencePercent,
+            reversalSummary = reversalResult.summary,
+            reversalEvidence = reversalResult.evidence,
         )
     }
 }

@@ -70,12 +70,12 @@ fun CandlestickChartCard(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = "M1 Structure & Indicator Overlay",
+          text = "M1 Candles & Indicator Overlay",
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "${result.candles.size} candles",
+          text = "${result.candles.size} total • ${result.candles.takeLast(60).size} shown",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -190,10 +190,14 @@ fun CandlestickChartCanvas(
   showSrLevels: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val candles = result.candles
+  // Keep the latest 60 completed candles readable on a phone-width chart.
+  // The full history remains available to both analysis engines.
+  val candles = result.candles.takeLast(60)
   if (candles.isEmpty()) return
 
   val indicators = result.indicators
+  val visibleEma9 = indicators.ema9Series.takeLast(candles.size)
+  val visibleEma21 = indicators.ema21Series.takeLast(candles.size)
   val sr = result.srSummary
 
   val callColor = Color(0xFF00E676)
@@ -213,8 +217,8 @@ fun CandlestickChartCanvas(
       }
 
       if (showEma) {
-        addAll(indicators.ema9Series)
-        addAll(indicators.ema21Series)
+        addAll(visibleEma9)
+        addAll(visibleEma21)
       }
 
       if (showSrLevels) {
@@ -355,16 +359,16 @@ fun CandlestickChartCanvas(
     // EMA 9 and EMA 21
     if (
       showEma &&
-      indicators.ema9Series.size == count &&
-      indicators.ema21Series.size == count
+      visibleEma9.size == count &&
+      visibleEma21.size == count
     ) {
       val ema9Path = Path()
       val ema21Path = Path()
 
       for (i in 0 until count) {
         val cx = slotW * i + slotW * 0.5f
-        val y9 = priceToY(indicators.ema9Series[i])
-        val y21 = priceToY(indicators.ema21Series[i])
+        val y9 = priceToY(visibleEma9[i])
+        val y21 = priceToY(visibleEma21[i])
 
         if (i == 0) {
           ema9Path.moveTo(cx, y9)
