@@ -976,6 +976,13 @@ class ScreenAnalyzerService : Service() {
         tvFrames?.text = frames
         tvSignal?.text = signal
         tvSmc?.text = smc
+        tvSmc?.setTextColor(
+            when {
+                smc.contains("CALL", ignoreCase = true) -> 0xFF00E676.toInt()
+                smc.contains("PUT", ignoreCase = true) -> 0xFFFF3D57.toInt()
+                else -> 0xFFFFD54F.toInt()
+            }
+        )
         tvTrend?.text = trend
         tvCandle?.text = candle
     }
