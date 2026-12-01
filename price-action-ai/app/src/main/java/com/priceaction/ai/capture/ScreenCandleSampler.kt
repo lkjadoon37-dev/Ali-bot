@@ -24,7 +24,8 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
    for(y in hi..lo step 2){var colored=0;for(x in xStart..xEnd step 2){val c=bitmap.getPixel(x,y);val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
     if((g>r*1.22&&g>b*1.12&&g>75)||(r>g*1.28&&r>b*1.18&&r>85))colored++
    };if(colored>=max(2,(xs.size*0.30).toInt()))bodyRows+=y}
-   val bodyTop=bodyRows.minOrNull()?:hi;val bodyBottom=bodyRows.maxOrNull()?:lo
+   if(bodyRows.isEmpty())return@mapNotNull null
+   val bodyTop=bodyRows.minOrNull()!!;val bodyBottom=bodyRows.maxOrNull()!!
    val openY=if(isBull)bodyBottom else bodyTop;val closeY=if(isBull)bodyTop else bodyBottom
    fun price(y:Int)=2.0-(y-top)/chartHeight
    val h=price(hi);val l=price(lo);val o=price(openY);val c=price(closeY)
