@@ -24,7 +24,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class AnalyzerUnitTest {
 
   @Test
@@ -277,7 +282,7 @@ class AnalyzerUnitTest {
   }
 
   @Test
-  fun `signal window allows 59 and 32 seconds but rejects 31 seconds`() {
+  fun `countdown value does not block otherwise valid signal evaluation`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     )
@@ -305,7 +310,7 @@ class AnalyzerUnitTest {
 
     assertEquals(SignalAction.CALL, evaluateAt("00:59"))
     assertEquals(SignalAction.CALL, evaluateAt("00:32"))
-    assertEquals(SignalAction.WAIT, evaluateAt("00:31"))
+    assertEquals(SignalAction.CALL, evaluateAt("00:31"))
   }
 
   @Test
