@@ -1,35 +1,109 @@
 package com.priceaction.ai.capture
+
 import android.graphics.Bitmap
+import android.graphics.Color
 import com.priceaction.ai.Candle
 import kotlin.math.max
 import kotlin.math.min
-class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val rightFraction:Float=0.82f,private val topFraction:Float=0.14f,private val bottomFraction:Float=0.78f) {
- fun sample(bitmap:Bitmap):List<Candle>{
-  val left=(bitmap.width*leftFraction).toInt().coerceIn(0,bitmap.width-1); val right=(bitmap.width*rightFraction).toInt().coerceIn(left+1,bitmap.width)
-  val top=(bitmap.height*topFraction).toInt().coerceIn(0,bitmap.height-1); val bottom=(bitmap.height*bottomFraction).toInt().coerceIn(top+1,bitmap.height)
-  val hits=IntArray(right-left); val minY=IntArray(right-left){bottom}; val maxY=IntArray(right-left){top}; val green=IntArray(right-left); val red=IntArray(right-left)
-  for(x in left until right step 2){val i=x-left; for(y in top until bottom step 2){val c=bitmap.getPixel(x,y);val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
-   val gr=g>r*1.22&&g>b*1.12&&g>75;val rd=r>g*1.28&&r>b*1.18&&r>85
-   if(gr||rd){hits[i]++;minY[i]=min(minY[i],y);maxY[i]=max(maxY[i],y);if(gr)green[i]++ else red[i]++}
-  }}
-  val active=hits.indices.filter{hits[it]>=2};if(active.isEmpty())return emptyList()
-  val groups=mutableListOf<IntRange>();var start=active.first();var last=start
-  for(v in active.drop(1)){if(v-last>4){groups+=start..last;start=v};last=v};groups+=start..last
-  val chartHeight=(bottom-top).toDouble()
-  return groups.mapNotNull{group->
-   val xs=group.filter{hits[it]>=2};if(xs.isEmpty())return@mapNotNull null
-   val hi=xs.minOf{minY[it]};val lo=xs.maxOf{maxY[it]};if(lo-hi<4)return@mapNotNull null
-   val isBull=xs.sumOf{green[it]}>=xs.sumOf{red[it]}
-   val bodyRows=mutableListOf<Int>();val xStart=left+xs.first();val xEnd=left+xs.last()
-   for(y in hi..lo step 2){var colored=0;for(x in xStart..xEnd step 2){val c=bitmap.getPixel(x,y);val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
-    if((g>r*1.22&&g>b*1.12&&g>75)||(r>g*1.28&&r>b*1.18&&r>85))colored++
-   };if(colored>=max(2,(xs.size*0.30).toInt()))bodyRows+=y}
-   if(bodyRows.isEmpty())return@mapNotNull null
-   val bodyTop=bodyRows.minOrNull()!!;val bodyBottom=bodyRows.maxOrNull()!!
-   val openY=if(isBull)bodyBottom else bodyTop;val closeY=if(isBull)bodyTop else bodyBottom
-   fun price(y:Int)=2.0-(y-top)/chartHeight
-   val h=price(hi);val l=price(lo);val o=price(openY);val c=price(closeY)
-   runCatching{Candle(o,max(h,max(o,c)),min(l,min(o,c)),c)}.getOrNull()
-  }.takeLast(80)
- }
+
+/**
+ * Reconstructs approximate candles from coloured chart pixels.
+ * Direction is inferred from the detected candle-body pixels, not the wick pixels.
+ */
+class ScreenCandleSampler(
+    private val leftFraction: Float = 0.04f,
+    private val rightFraction: Float = 0.82f,
+    private val topFraction: Float = 0.14f,
+    private val bottomFraction: Float = 0.78f
+) {
+    fun sample(bitmap: Bitmap): List<Candle> {
+        val left = (bitmap.width * leftFraction).toInt().coerceIn(0, bitmap.width - 1)
+        val right = (bitmap.width * rightFraction).toInt().coerceIn(left + 1, bitmap.width)
+        val top = (bitmap.height * topFraction).toInt().coerceIn(0, bitmap.height - 1)
+        val bottom = (bitmap.height * bottomFraction).toInt().coerceIn(top + 1, bitmap.height)
+        val width = right - left
+        val hits = IntArray(width)
+        val minY = IntArray(width) { bottom }
+        val maxY = IntArray(width) { top }
+
+        fun isGreen(color: Int): Boolean {
+            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
+            return g > r * 1.22 && g > b * 1.12 && g > 75
+        }
+        fun isRed(color: Int): Boolean {
+            val r = Color.red(color); val g = Color.green(color); val b = Color.blue(color)
+            return r > g * 1.28 && r > b * 1.18 && r > 85
+        }
+
+        for (x in left until right step 2) {
+            val index = x - left
+            for (y in top until bottom step 2) {
+                val color = bitmap.getPixel(x, y)
+                if (isGreen(color) || isRed(color)) {
+                    hits[index]++
+                    minY[index] = min(minY[index], y)
+                    maxY[index] = max(maxY[index], y)
+                }
+            }
+        }
+
+        val active = hits.indices.filter { hits[it] >= 2 }
+        if (active.isEmpty()) return emptyList()
+        val groups = mutableListOf<IntRange>()
+        var start = active.first()
+        var last = start
+        for (value in active.drop(1)) {
+            if (value - last > 4) {
+                groups += start..last
+                start = value
+            }
+            last = value
+        }
+        groups += start..last
+
+        val chartHeight = (bottom - top).toDouble()
+        return groups.mapNotNull { group ->
+            val columns = group.filter { hits[it] >= 2 }
+            if (columns.isEmpty()) return@mapNotNull null
+            val highY = columns.minOf { minY[it] }
+            val lowY = columns.maxOf { maxY[it] }
+            if (lowY - highY < 4) return@mapNotNull null
+
+            val xStart = left + columns.first()
+            val xEnd = left + columns.last()
+            val bodyRows = mutableListOf<Triple<Int, Int, Int>>()
+            val rowThreshold = max(2, (columns.size * 0.30).toInt())
+            for (y in highY..lowY step 2) {
+                var greenCount = 0
+                var redCount = 0
+                for (x in xStart..xEnd step 2) {
+                    val color = bitmap.getPixel(x, y)
+                    if (isGreen(color)) greenCount++ else if (isRed(color)) redCount++
+                }
+                if (greenCount + redCount >= rowThreshold) {
+                    bodyRows += Triple(y, greenCount, redCount)
+                }
+            }
+            if (bodyRows.isEmpty()) return@mapNotNull null
+
+            val greenBodyPixels = bodyRows.sumOf { it.second }
+            val redBodyPixels = bodyRows.sumOf { it.third }
+            if (greenBodyPixels == redBodyPixels) return@mapNotNull null
+            val bullish = greenBodyPixels > redBodyPixels
+            val bodyTop = bodyRows.minOf { it.first }
+            val bodyBottom = bodyRows.maxOf { it.first }
+            if (bodyBottom - bodyTop < 2) return@mapNotNull null
+
+            val openY = if (bullish) bodyBottom else bodyTop
+            val closeY = if (bullish) bodyTop else bodyBottom
+            fun price(y: Int) = 2.0 - (y - top) / chartHeight
+            val high = price(highY)
+            val low = price(lowY)
+            val open = price(openY)
+            val close = price(closeY)
+            runCatching {
+                Candle(open, max(high, max(open, close)), min(low, min(open, close)), close)
+            }.getOrNull()
+        }.takeLast(80)
+    }
 }
