@@ -64,7 +64,7 @@ class ScreenAnalyzerService : Service() {
     private val analysisScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private val pipeline = FrameAnalysisPipeline()
+    private lateinit var pipeline: FrameAnalysisPipeline
     private lateinit var signalNotificationManager: SignalNotificationManager
 
     private val analysisInProgress = AtomicBoolean(false)
@@ -86,6 +86,9 @@ class ScreenAnalyzerService : Service() {
     private var tvCandle: TextView? = null
 
     private var foregroundMonitorStarted = false
+
+    @Volatile
+    private var isTargetAppForeground = true
 
     @Volatile
     private var hudManuallyHidden = false
@@ -114,13 +117,17 @@ class ScreenAnalyzerService : Service() {
             val foregroundPackage = getForegroundPackage()
 
             if (!foregroundPackage.isNullOrBlank()) {
-                if (isQuotexTarget(foregroundPackage)) {
+                val targetIsForeground = isQuotexTarget(foregroundPackage)
+                isTargetAppForeground = targetIsForeground
+                if (targetIsForeground) {
                     if (!hudManuallyHidden &&
                         (hudView == null || hudView?.visibility != View.VISIBLE)
                     ) {
                         showHudOverlay()
                     }
                 } else {
+                    // Keep the foreground service and MediaProjection alive;
+                    // hide the HUD and ignore frames until Quotex returns.
                     hudView?.visibility = View.GONE
                 }
             }
@@ -148,6 +155,9 @@ class ScreenAnalyzerService : Service() {
             getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         signalNotificationManager = SignalNotificationManager(this)
+        pipeline = FrameAnalysisPipeline(
+            candleHistoryStore = com.example.data.CandleHistoryStore(this)
+        )
     }
 
     override fun onStartCommand(
@@ -214,7 +224,9 @@ class ScreenAnalyzerService : Service() {
             }
         }
 
-        return START_NOT_STICKY
+        // Keep the foreground scanner alive while the user switches apps.
+        // Android may still revoke screen-capture permission independently.
+        return if (isScanning) START_STICKY else START_NOT_STICKY
     }
 
     private fun startForegroundServiceSafely() {
@@ -473,6 +485,11 @@ class ScreenAnalyzerService : Service() {
         height: Int
     ) {
         if (!isScanning) {
+            imgReader.acquireLatestImage()?.close()
+            return
+        }
+
+        if (!isTargetAppForeground) {
             imgReader.acquireLatestImage()?.close()
             return
         }
