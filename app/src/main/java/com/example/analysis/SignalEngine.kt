@@ -137,12 +137,12 @@ class SignalEngine {
     private fun parseCountdownSeconds(value: String?): Int? {
         val text = value?.trim()?.replace(Regex("\\s+"), "") ?: return null
         return when {
-            Regex("""^[0-5]?\\d:[0-5]\\d$""").matches(text) -> {
+            Regex("""^[0-5]?\d:[0-5]\d$""").matches(text) -> {
                 val parts = text.split(":")
                 (parts[0].toIntOrNull() ?: return null) * 60 +
                     (parts[1].toIntOrNull() ?: return null)
             }
-            Regex("""^[0-5]?\\d[sS]$""").matches(text) ->
+            Regex("""^[0-5]?\d[sS]$""").matches(text) ->
                 text.dropLast(1).toIntOrNull()
             else -> null
         }
