@@ -61,12 +61,9 @@ fun FloatingHudContent(
   val lateWindowEnabled = settings.lateWindow20sTo5sEnabled
   val notificationsEnabled = settings.notificationsEnabled
 
-  val hasValidLiveData =
-    scanStatus.isScanning &&
-      latestResult != null &&
-      (latestResult?.currentPrice ?: 0.0) > 0.0
-
-  val result = if (hasValidLiveData) latestResult else null
+  // Engine results remain visible even when OCR cannot read live price.
+  // Price availability must not gate Indicator, SMC, or Reversal output.
+  val result = if (scanStatus.isScanning) latestResult else null
 
   val activeSignal = result?.signal ?: SignalAction.WAIT
   val activeConfidence = result?.confidencePercent ?: 0
@@ -254,7 +251,8 @@ fun FloatingHudContent(
       Column(horizontalAlignment = Alignment.End) {
         Text(
           text =
-            if (result != null) formatHudPrice(result)
+            if (result != null && result.currentPrice > 0.0) formatHudPrice(result)
+            else if (result != null) "PRICE N/A"
             else if (scanStatus.isScanning) "Scanning..."
             else "Paused",
           color = Color.White,
