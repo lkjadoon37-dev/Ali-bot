@@ -48,6 +48,7 @@ import com.example.ui.components.ConfirmationCriteriaCard
 import com.example.ui.components.SignalHeroCard
 import com.example.ui.components.SupportResistanceCard
 import com.example.ui.components.SmartMoneyEngineCard
+import com.example.ui.components.ReversalDetectionCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalTradingColors
 
@@ -248,6 +249,7 @@ fun LiveDashboardScreen(
     if (latestResult != null) {
       item { SignalHeroCard(result = latestResult) }
       item { SmartMoneyEngineCard(result = latestResult) }
+      item { ReversalDetectionCard(result = latestResult) }
       item { CandlestickChartCard(result = latestResult) }
       item { SupportResistanceCard(result = latestResult) }
       item { ConfirmationCriteriaCard(result = latestResult) }
