@@ -265,26 +265,68 @@ class FrameAnalysisPipeline(
                     .trim()
                     .equals("M1", ignoreCase = true)
 
-        val finalResult = if (isWrongLiveTimeframe) {
-            result.copy(
-                signal = SignalAction.WAIT,
-                decisionSummary =
+        val finalResult = when {
+            isWrongLiveTimeframe -> {
+                val reason =
                     "WAIT: M1 chart required. Detected timeframe: " +
-                        effectiveOcr.timeframeLabel,
+                        effectiveOcr.timeframeLabel
+                result.copy(
+                    signal = SignalAction.WAIT,
+                    confidencePercent = 0,
+                    decisionSummary = reason,
+                    smcSignal = SignalAction.WAIT,
+                    smcConfidencePercent = 0,
+                    smcDecisionSummary = "SMC $reason",
+                    reversalSignal = SignalAction.WAIT,
+                    reversalConfidencePercent = 0,
+                    reversalPhase = "M1 REQUIRED",
+                    reversalEarlyWarning = false,
+                    reversalConfirmed = false,
+                    reversalSummary = "Reversal $reason"
+                )
+            }
 
-                smcSignal = SignalAction.WAIT,
-                smcDecisionSummary =
-                    "SMC WAIT: M1 chart required",
+            isLiveMode && insufficientData -> {
+                val reason =
+                    "WAIT: Need ${MIN_LIVE_CANDLES + 1} detected candles " +
+                        "(${MIN_LIVE_CANDLES} closed + 1 forming); " +
+                        "found ${extractedCandles.size}."
+                result.copy(
+                    signal = SignalAction.WAIT,
+                    confidencePercent = 0,
+                    decisionSummary = reason,
+                    smcSignal = SignalAction.WAIT,
+                    smcConfidencePercent = 0,
+                    smcDecisionSummary = "SMC $reason",
+                    reversalSignal = SignalAction.WAIT,
+                    reversalConfidencePercent = 0,
+                    reversalPhase = "DATA REQUIRED",
+                    reversalEarlyWarning = false,
+                    reversalConfirmed = false,
+                    reversalSummary = "Reversal $reason"
+                )
+            }
 
-                reversalSignal = SignalAction.WAIT,
-                reversalPhase = "M1 REQUIRED",
-                reversalEarlyWarning = false,
-                reversalConfirmed = false,
-                reversalSummary =
-                    "Reversal WAIT: M1 chart required"
-            )
-        } else {
-            result
+            isLiveMode && freshPriceMissing -> {
+                val reason =
+                    "WAIT: Current price unreadable and no calibrated price scale available."
+                result.copy(
+                    signal = SignalAction.WAIT,
+                    confidencePercent = 0,
+                    decisionSummary = reason,
+                    smcSignal = SignalAction.WAIT,
+                    smcConfidencePercent = 0,
+                    smcDecisionSummary = "SMC $reason",
+                    reversalSignal = SignalAction.WAIT,
+                    reversalConfidencePercent = 0,
+                    reversalPhase = "PRICE REQUIRED",
+                    reversalEarlyWarning = false,
+                    reversalConfirmed = false,
+                    reversalSummary = "Reversal $reason"
+                )
+            }
+
+            else -> result
         }
 
         return finalResult.copy(
