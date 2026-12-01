@@ -291,38 +291,25 @@ class FrameAnalysisPipeline(
                     "WAIT: Need ${MIN_LIVE_CANDLES + 1} detected candles " +
                         "(${MIN_LIVE_CANDLES} closed + 1 forming); " +
                         "found ${extractedCandles.size}."
+                // The 25-closed-candle threshold belongs to the
+                // Indicator Engine only. SMC and Reversal keep their own
+                // independent 12-valid-candle checks in SignalEngine.
                 result.copy(
                     signal = SignalAction.WAIT,
                     confidencePercent = 0,
-                    decisionSummary = reason,
-                    smcSignal = SignalAction.WAIT,
-                    smcConfidencePercent = 0,
-                    smcDecisionSummary = "SMC $reason",
-                    reversalSignal = SignalAction.WAIT,
-                    reversalConfidencePercent = 0,
-                    reversalPhase = "DATA REQUIRED",
-                    reversalEarlyWarning = false,
-                    reversalConfirmed = false,
-                    reversalSummary = "Reversal $reason"
+                    decisionSummary = reason
                 )
             }
 
             isLiveMode && freshPriceMissing -> {
                 val reason =
                     "WAIT: Current price unreadable and no calibrated price scale available."
+                // A missing OCR price blocks the indicator decision,
+                // but structure/reversal analysis can still use valid OHLC.
                 result.copy(
                     signal = SignalAction.WAIT,
                     confidencePercent = 0,
-                    decisionSummary = reason,
-                    smcSignal = SignalAction.WAIT,
-                    smcConfidencePercent = 0,
-                    smcDecisionSummary = "SMC $reason",
-                    reversalSignal = SignalAction.WAIT,
-                    reversalConfidencePercent = 0,
-                    reversalPhase = "PRICE REQUIRED",
-                    reversalEarlyWarning = false,
-                    reversalConfirmed = false,
-                    reversalSummary = "Reversal $reason"
+                    decisionSummary = reason
                 )
             }
 
