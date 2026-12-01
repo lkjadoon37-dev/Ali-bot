@@ -14,6 +14,7 @@ class FrameAnalysisPipeline(
     private val visionExtractor: CandlestickVisionExtractor =
         CandlestickVisionExtractor(),
     private val signalEngine: SignalEngine = SignalEngine(),
+    private val candleHistoryStore: com.example.data.CandleHistoryStore? = null,
 ) {
 
     companion object {
@@ -182,7 +183,19 @@ class FrameAnalysisPipeline(
                 // The rightmost screen candle is still forming.
                 // Analyze only fully completed candles.
                 if (extractedCandles.size >= MIN_LIVE_CANDLES + 1) {
-                    candlesToAnalyze = extractedCandles.dropLast(1)
+                    val completedCandles = extractedCandles.dropLast(1)
+                    val pairForHistory = lastKnownPair
+                    candlesToAnalyze = if (
+                        candleHistoryStore != null &&
+                        !pairForHistory.isNullOrBlank() &&
+                        freshOcrPrice != null &&
+                        !ocrReading.usedFallback &&
+                        !visionResult.priceIsNormalizedFallback
+                    ) {
+                        candleHistoryStore.update(pairForHistory, completedCandles)
+                    } else {
+                        completedCandles
+                    }
                 } else {
                     insufficientData = true
                     candlesToAnalyze = emptyList()
