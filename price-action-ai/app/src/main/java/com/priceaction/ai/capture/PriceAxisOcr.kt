@@ -11,7 +11,7 @@ internal data class PriceAxisTick(val price:Double,val centerY:Int)
 /** On-device OCR for numeric labels on the right-hand price axis. */
 internal class PriceAxisOcr {
     private val recognizer=TextRecognition.getClient(LatinTextRecognizerOptions.DEFAULT_OPTIONS)
-    private val pricePattern=Regex("(?<![0-9])([0-9]{1,3}[.,][0-9]{3,8})(?![0-9])")
+    private val pricePattern=Regex("(?<![0-9])([0-9]{1,6}[.,][0-9]{3,8})(?![0-9])")
 
     fun read(axisBitmap:Bitmap,onResult:(List<PriceAxisTick>)->Unit) {
         val image=InputImage.fromBitmap(axisBitmap,0)
