@@ -5,6 +5,11 @@ on:
     paths:
       - "price-action-ai/**"
       - ".github/workflows/price-action-ai.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "price-action-ai/**"
+      - ".github/workflows/price-action-ai.yml"
   workflow_dispatch:
 concurrency:
   group: price-action-ai-${{ github.ref }}
