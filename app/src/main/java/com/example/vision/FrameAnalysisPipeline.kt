@@ -143,6 +143,20 @@ class FrameAnalysisPipeline(
         }
 
         val extractedCandles = sanitizeCandles(visionResult.candles)
+
+        // When the live price badge text is unreadable but the right-side price
+        // axis has at least two validated ticks, the last candle close remains
+        // calibrated to the chart's real price scale. Use that measured close
+        // instead of forcing every otherwise-valid frame into OCR fallback.
+        val visionCalibratedPrice = extractedCandles.lastOrNull()?.close?.takeIf {
+            isLiveMode &&
+                ocrReading.scalePoints.size >= 2 &&
+                !visionResult.priceIsNormalizedFallback &&
+                it.isFinite() &&
+                it > 0.0
+        }
+        val analysisPrice = freshOcrPrice ?: visionCalibratedPrice
+
         val sampleMode = mode == AnalyzerMode.SAMPLE_SCENARIO
 
         val candlesToAnalyze: List<Candle>
@@ -178,7 +192,7 @@ class FrameAnalysisPipeline(
             }
         }
 
-        val freshPriceMissing = isLiveMode && freshOcrPrice == null
+        val freshPriceMissing = isLiveMode && analysisPrice == null
 
         val mustUseFallback =
             insufficientData ||
@@ -188,7 +202,7 @@ class FrameAnalysisPipeline(
         val effectiveOcr = if (mustUseFallback) {
             ocrReading.copy(
                 currentPrice = if (isLiveMode) {
-                    freshOcrPrice
+                    analysisPrice
                 } else {
                     ocrReading.currentPrice
                 },
@@ -199,7 +213,7 @@ class FrameAnalysisPipeline(
                 usedFallback = true
             )
         } else {
-            ocrReading.copy(currentPrice = freshOcrPrice)
+            ocrReading.copy(currentPrice = analysisPrice)
         }
 
         val effectiveMode = if (
@@ -240,7 +254,7 @@ class FrameAnalysisPipeline(
         }
 
         val cleanedPrice = if (isLiveMode) {
-            freshOcrPrice ?: 0.0
+            analysisPrice ?: 0.0
         } else {
             result.currentPrice
         }
