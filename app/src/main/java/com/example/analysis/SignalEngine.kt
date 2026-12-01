@@ -71,11 +71,26 @@ class SignalEngine {
                         priceIsNormalizedFallback
                     )
 
-        val smcSignal = if (unreliableLiveInput) SignalAction.WAIT else smc.signal
-        val smcSummary = if (unreliableLiveInput) {
-            "SMC WAIT: Need at least 25 reliable closed screen candles."
+        val countdownSeconds = parseCountdownSeconds(ocrReading.candleCountdown)
+        val liveCountdownBlocked =
+            mode != AnalyzerMode.SAMPLE_SCENARIO &&
+                (countdownSeconds == null || countdownSeconds < 32)
+
+        val smcSignal = when {
+            unreliableLiveInput || liveCountdownBlocked -> SignalAction.WAIT
+            else -> smc.signal
+        }
+        val smcSummary = when {
+            unreliableLiveInput ->
+                "SMC WAIT: Need at least 25 reliable closed screen candles."
+            liveCountdownBlocked ->
+                "SMC WAIT: Candle timer is missing or below 32 seconds; wait for the next M1 candle."
+            else -> smc.decisionSummary
+        }
+        val smcConfidence = if (unreliableLiveInput || liveCountdownBlocked) {
+            0
         } else {
-            smc.decisionSummary
+            smc.confidencePercent
         }
         val reversalSignal = if (unreliableLiveInput) SignalAction.WAIT else reversal.signal
         val reversalSummary = if (unreliableLiveInput) {
@@ -86,7 +101,7 @@ class SignalEngine {
 
         return indicatorResult.copy(
             smcSignal = smcSignal,
-            smcConfidencePercent = smc.confidencePercent,
+            smcConfidencePercent = smcConfidence,
             smcDecisionSummary = smcSummary,
             smcStructure = smc.structure,
             smcStructureBreakPrice = smc.structureBreakPrice,
@@ -117,5 +132,19 @@ class SignalEngine {
             reversalConfirmed = reversal.confirmed && !unreliableLiveInput,
             reversalSummary = reversalSummary,
         )
+    }
+
+    private fun parseCountdownSeconds(value: String?): Int? {
+        val text = value?.trim()?.replace(Regex("\\s+"), "") ?: return null
+        return when {
+            Regex("""^[0-5]?\\d:[0-5]\\d$""").matches(text) -> {
+                val parts = text.split(":")
+                (parts[0].toIntOrNull() ?: return null) * 60 +
+                    (parts[1].toIntOrNull() ?: return null)
+            }
+            Regex("""^[0-5]?\\d[sS]$""").matches(text) ->
+                text.dropLast(1).toIntOrNull()
+            else -> null
+        }
     }
 }
