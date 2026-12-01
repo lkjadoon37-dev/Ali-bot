@@ -34,6 +34,12 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --stacktrace
 
+      - name: Run Android lint
+        run: gradle lintDebug --stacktrace
+
+      - name: Compile instrumentation tests
+        run: gradle compileDebugAndroidTestSources --stacktrace
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace --info
 
