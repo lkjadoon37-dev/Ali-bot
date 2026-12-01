@@ -340,40 +340,56 @@ class FrameOcrParser {
 
         // ACTIVE BLUE PRICE BADGE DETECTION
 
-        val blueBadgeCandidates = if (
+        // Quotex can render the active-price badge in green, red, blue or yellow.
+        // Prefer a visually confirmed badge, but reject it when it conflicts
+        // strongly with the independently read price scale.
+        val badgeCandidates = if (
             sourceBitmap != null &&
             !sourceBitmap.isRecycled
         ) {
             uniqueCandidates.mapNotNull { candidate ->
-                val score = blueBadgeScore(
+                val score = activeBadgeScore(
                     bitmap = sourceBitmap,
                     textBox = candidate.box
                 )
 
-                if (score >= 0.12) {
-                    candidate to score
-                } else {
-                    null
-                }
+                if (score >= 0.12) candidate to score else null
             }
         } else {
             emptyList()
         }
 
+        val scaleMin = validScaleTicks.minOfOrNull { it.price }
+        val scaleMax = validScaleTicks.maxOfOrNull { it.price }
+        val scaleTolerance = if (
+            scaleMin != null && scaleMax != null
+        ) {
+            (scaleMax - scaleMin).coerceAtLeast(scaleMin * 0.0001) * 0.20
+        } else {
+            0.0
+        }
+
+        fun agreesWithScale(candidate: PriceCandidate): Boolean {
+            if (scaleMin == null || scaleMax == null) return true
+            return candidate.price >= scaleMin - scaleTolerance &&
+                candidate.price <= scaleMax + scaleTolerance
+        }
+
+        val visuallyConfirmedBadge = badgeCandidates
+            .maxByOrNull { it.second }
+            ?.first
+            ?.takeIf(::agreesWithScale)
+
+        val scaleConsistentCandidates = uniqueCandidates
+            .filter(::agreesWithScale)
+
         val activePriceCandidate: PriceCandidate? = when {
-            blueBadgeCandidates.isNotEmpty() -> {
-                blueBadgeCandidates
-                    .maxByOrNull { it.second }
-                    ?.first
-            }
-
-            uniqueCandidates.size == 1 -> {
-                uniqueCandidates.first()
-            }
-
-            else -> {
-                null
-            }
+            visuallyConfirmedBadge != null -> visuallyConfirmedBadge
+            scaleConsistentCandidates.size == 1 ->
+                scaleConsistentCandidates.single()
+            validScaleTicks.size < 2 && uniqueCandidates.size == 1 ->
+                uniqueCandidates.single()
+            else -> null
         }
 
         val currentPriceFromScreen = activePriceCandidate
@@ -502,7 +518,7 @@ class FrameOcrParser {
      * Checks the pixels surrounding an OCR price label.
      * Quotex's active price badge is expected to have a blue background.
      */
-    private fun blueBadgeScore(
+    private fun activeBadgeScore(
         bitmap: Bitmap,
         textBox: Rect,
     ): Double {
@@ -534,7 +550,7 @@ class FrameOcrParser {
             return 0.0
         }
 
-        var bluePixels = 0
+        var badgePixels = 0
         var sampledPixels = 0
 
         val innerLeft = textBox.left.coerceIn(left, right)
@@ -566,8 +582,23 @@ class FrameOcrParser {
                     blue > red * 1.25 &&
                     blue > green * 1.05
 
-                if (isBlue) {
-                    bluePixels++
+                val isGreen =
+                    green >= 85 &&
+                    green > red * 1.20 &&
+                    green > blue * 1.10
+
+                val isRed =
+                    red >= 100 &&
+                    red > green * 1.25 &&
+                    red > blue * 1.15
+
+                val isYellow =
+                    red >= 130 &&
+                    green >= 110 &&
+                    blue < minOf(red, green) * 0.72
+
+                if (isBlue || isGreen || isRed || isYellow) {
+                    badgePixels++
                 }
             }
         }
@@ -576,7 +607,7 @@ class FrameOcrParser {
             return 0.0
         }
 
-        return bluePixels.toDouble() / sampledPixels.toDouble()
+        return badgePixels.toDouble() / sampledPixels.toDouble()
     }
 
     private fun filterMonotonicScale(
