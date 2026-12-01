@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.priceaction.ai.analysis.PriceActionEngine
@@ -22,7 +23,7 @@ import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.IntrabarPressureTracker
 class ScreenCaptureService:Service(){
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null;private var thread:HandlerThread?=null
- private var lastDeviceMinute=-1L;private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker()
+ private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   createChannel();startForeground(71,notification("Screen analysis is active"))
@@ -32,13 +33,17 @@ class ScreenCaptureService:Service(){
   projection=(getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager).getMediaProjection(code,data);startCapture();return START_NOT_STICKY
  }
  private fun startCapture(){
-  val metrics=DisplayMetrics();@Suppress("DEPRECATION")(getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+  val metrics=screenMetrics()
   thread=HandlerThread("price-action-capture").also{it.start()};val handler=Handler(thread!!.looper)
   reader=ImageReader.newInstance(metrics.widthPixels,metrics.heightPixels,PixelFormat.RGBA_8888,2)
   projection?.registerCallback(object:MediaProjection.Callback(){override fun onStop(){stopCapture();stopSelf()}},handler)
   display=projection?.createVirtualDisplay("PriceActionAI",metrics.widthPixels,metrics.heightPixels,metrics.densityDpi,DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,reader!!.surface,null,handler)
   reader?.setOnImageAvailableListener({src->
-   val image=src.acquireLatestImage()?:return@setOnImageAvailableListener;var bitmap:Bitmap?=null
+   val image=src.acquireLatestImage()?:return@setOnImageAvailableListener
+   val elapsed=SystemClock.elapsedRealtime()
+   if(elapsed-lastProcessedElapsed<200L){image.close();return@setOnImageAvailableListener}
+   lastProcessedElapsed=elapsed
+   var bitmap:Bitmap?=null
    try{
     val plane=image.planes[0];val buffer=plane.buffer;val stride=plane.rowStride;val pixel=plane.pixelStride;val padding=stride-pixel*image.width
     bitmap=Bitmap.createBitmap(image.width+padding/pixel,image.height,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(buffer)
@@ -70,6 +75,8 @@ class ScreenCaptureService:Service(){
    finally{bitmap?.recycle();image.close()}
   },handler)
  }
+ @Suppress("DEPRECATION")
+ private fun screenMetrics():DisplayMetrics { val metrics=DisplayMetrics();(getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics);return metrics }
  private fun stopCapture(){reader?.setOnImageAvailableListener(null,null);display?.release();display=null;reader?.close();reader=null;projection?.stop();projection=null;thread?.quitSafely();thread=null}
  override fun onDestroy(){stopCapture();super.onDestroy()}
  private fun createChannel(){if(Build.VERSION.SDK_INT>=26){val c=NotificationChannel("pa_capture","Price Action screen capture",NotificationManager.IMPORTANCE_LOW);(getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(c)}}
