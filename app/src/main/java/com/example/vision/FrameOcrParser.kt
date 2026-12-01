@@ -557,14 +557,8 @@ class FrameOcrParser {
         for (y in top until bottom) {
             for (x in left until right) {
 
-                val insideText =
-                    x >= innerLeft &&
-                    x < innerRight &&
-                    y >= innerTop &&
-                    y < innerBottom
-
-                if (insideText) continue
-
+                // Include pixels behind OCR glyphs as well as the padding ring.
+                // Quotex often places the live price on a tightly fitted colored badge.
                 val pixel = bitmap.getPixel(x, y)
 
                 val red = Color.red(pixel)
@@ -583,7 +577,18 @@ class FrameOcrParser {
                     green > red * 1.15 &&
                     green > blue * 1.05
 
-                if (isBlue || isGreen) {
+                val isRed =
+                    red >= 110 &&
+                    red > green * 1.20 &&
+                    red > blue * 1.15
+
+                val isYellowOrOrange =
+                    red >= 110 &&
+                    green >= 75 &&
+                    red > blue * 1.25 &&
+                    abs(red - green) <= 100
+
+                if (isBlue || isGreen || isRed || isYellowOrOrange) {
                     badgePixels++
                 }
             }
