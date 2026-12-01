@@ -66,8 +66,16 @@ class CandlestickVisionExtractor {
             return noReliableCandles()
         }
 
-        val mapper = buildPriceMapper(
+        // Prefer real price-axis calibration. If OCR cannot read at least two
+        // valid axis ticks, still recover relative OHLC values from candle pixels.
+        // Relative prices preserve candle direction, swings, structure and indicator
+        // relationships, but must never be displayed as a real market price.
+        val calibratedMapper = buildPriceMapper(
             scalePoints = scalePoints,
+            topY = topY.toFloat(),
+            bottomY = bottomY.toFloat()
+        )
+        val mapper = calibratedMapper ?: buildNormalizedPriceMapper(
             topY = topY.toFloat(),
             bottomY = bottomY.toFloat()
         ) ?: return noReliableCandles()
@@ -259,8 +267,23 @@ class CandlestickVisionExtractor {
 
         return VisionExtractionResult(
             candles = candles,
-            priceIsNormalizedFallback = false
+            priceIsNormalizedFallback = calibratedMapper == null
         )
+    }
+
+    private fun buildNormalizedPriceMapper(
+        topY: Float,
+        bottomY: Float
+    ): PriceMapper? {
+        val height = bottomY - topY
+        if (!height.isFinite() || height <= 0f) return null
+
+        // Synthetic range [1.0, 2.0] is only a scale-free coordinate system.
+        // FrameAnalysisPipeline prevents this value from being reported as price
+        // and keeps the Indicator Engine in WAIT until real price calibration exists.
+        val slope = -1.0 / height.toDouble()
+        val intercept = 2.0 - slope * topY.toDouble()
+        return PriceMapper(slope = slope, intercept = intercept)
     }
 
     private fun buildPriceMapper(
