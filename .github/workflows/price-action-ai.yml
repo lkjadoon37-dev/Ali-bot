@@ -6,6 +6,9 @@ on:
       - "price-action-ai/**"
       - ".github/workflows/price-action-ai.yml"
   workflow_dispatch:
+concurrency:
+  group: price-action-ai-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
