@@ -10,33 +10,34 @@ class PriceActionEngineTest {
     private val engine = PriceActionEngine()
 
     @Test fun bullishOneSidedCandleCalls() {
-        val c = Candle(1.1000, 1.1060, 1.0998, 1.1058)
-        val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.CALL, s.direction)
-        assertTrue(s.candleType.contains("BULLISH"))
+        val s = engine.analyze(Candle(1.1000,1.1060,1.0998,1.1058), emptyList())
+        assertEquals(Direction.CALL,s.direction); assertTrue(s.candleType.contains("BULLISH"))
     }
-
     @Test fun bearishOneSidedCandlePuts() {
-        val c = Candle(1.1060, 1.1062, 1.0998, 1.1000)
-        val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.PUT, s.direction)
+        val s=engine.analyze(Candle(1.1060,1.1062,1.0998,1.1000),emptyList())
+        assertEquals(Direction.PUT,s.direction)
     }
-
     @Test fun neutralDojiWaits() {
-        val c = Candle(1.1000, 1.1010, 1.0990, 1.10005)
-        val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.WAIT, s.direction)
+        val s=engine.analyze(Candle(1.1000,1.1010,1.0990,1.10005),emptyList())
+        assertEquals(Direction.WAIT,s.direction)
     }
-
     @Test fun lowerWickRejectionCalls() {
-        val c = Candle(1.1010, 1.1020, 1.0950, 1.1015)
-        val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.CALL, s.direction)
+        val s=engine.analyze(Candle(1.1010,1.1020,1.0950,1.1015),emptyList())
+        assertEquals(Direction.CALL,s.direction)
     }
-
     @Test fun upperWickRejectionPuts() {
-        val c = Candle(1.0990, 1.1050, 1.0980, 1.0985)
-        val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.PUT, s.direction)
+        val s=engine.analyze(Candle(1.0990,1.1050,1.0980,1.0985),emptyList())
+        assertEquals(Direction.PUT,s.direction)
+    }
+    @Test fun contextAnalyzerDetectsConsecutiveReactionConfirmation() {
+        val history=listOf(
+            Candle(1.100,1.103,1.099,1.102),
+            Candle(1.102,1.104,1.101,1.103),
+            Candle(1.103,1.105,1.102,1.104),
+            Candle(1.104,1.106,1.103,1.105),
+            Candle(1.105,1.107,1.104,1.106)
+        )
+        val result=engine.analyze(Candle(1.106,1.109,1.105,1.108),history)
+        assertTrue(result.reasons.any { it.contains("confirmed by consecutive closes") })
     }
 }
