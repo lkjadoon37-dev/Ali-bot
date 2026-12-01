@@ -218,6 +218,38 @@ class AnalyzerUnitTest {
     assertTrue("Reversal engine should return its own analysis", result.reversalSummary.isNotBlank())
   }
 
+  @Test
+  fun `SMC and reversal remain independent when indicator OCR input is fallback`() {
+    val candles = SampleChartGenerator.buildCandlesForScenario(
+      SampleScenarioType.BULLISH_SUPPORT_BOUNCE
+    ).takeLast(12)
+
+    val fallbackOcr = OcrFrameReading(
+      pairName = "PAIR N/A",
+      isOtc = false,
+      currentPrice = candles.last().close,
+      timeframeLabel = "M1",
+      candleCountdown = null,
+      scalePoints = emptyList(),
+      ocrClarityScore = 0.15,
+      usedFallback = true,
+      rawLabelsDetected = emptyList(),
+    )
+
+    val result = SignalEngine().evaluateFrame(
+      candles = candles,
+      ocrReading = fallbackOcr,
+      mode = AnalyzerMode.OCR_FALLBACK,
+      priceIsNormalizedFallback = true,
+    )
+
+    assertEquals("Indicator engine must retain its own fallback protection", SignalAction.WAIT, result.signal)
+    assertTrue("SMC must run from valid OHLC even when OCR price labels fail", result.smcStructure.isNotBlank())
+    assertFalse("SMC must not inherit the indicator's 25-candle/OCR gate", result.smcDecisionSummary.contains("Need 12 valid OHLC"))
+    assertTrue("Reversal must run independently from valid OHLC", result.reversalPhase != "DATA REQUIRED")
+    assertTrue("Reversal engine must return a diagnostic", result.reversalSummary.isNotBlank())
+  }
+
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
     return listOf(
       OcrTextElement("EUR/USD (OTC)", null),
