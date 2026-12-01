@@ -1,6 +1,10 @@
 
 package com.example
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import com.example.analysis.SignalConfirmationEngine
 import com.example.analysis.SignalEngine
@@ -385,4 +389,32 @@ class AnalyzerUnitTest {
     assertTrue(sr.allZones.isNotEmpty())
     assertNotNull(sr.strongSupport ?: sr.immediateSupport)
   }
+  @Test
+  fun `parser reads green active price badge and rejects out of scale OCR value`() {
+    val bitmap = Bitmap.createBitmap(1080, 720, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(Color.rgb(19, 25, 38))
+    val badgePaint = Paint().apply { color = Color.rgb(0, 175, 100) }
+    canvas.drawRect(890f, 280f, 1000f, 330f, badgePaint)
+
+    val result = FrameOcrParser().parseElements(
+      elements = listOf(
+        OcrTextElement("GBP/NZD (OTC)", null),
+        OcrTextElement("1 minute", null),
+        OcrTextElement("1.92000", Rect(900, 165, 980, 195)),
+        OcrTextElement("1.91181", Rect(900, 290, 990, 320)),
+        OcrTextElement("1.90000", Rect(900, 405, 980, 435)),
+        OcrTextElement("11.911800", Rect(900, 490, 995, 520)),
+      ),
+      imageWidth = 1080,
+      imageHeight = 720,
+      sourceBitmap = bitmap,
+    )
+
+    assertEquals("M1", result.timeframeLabel)
+    assertEquals(1.91181, result.currentPrice!!, 0.000001)
+    assertFalse(result.usedFallback)
+    bitmap.recycle()
+  }
+
 }
