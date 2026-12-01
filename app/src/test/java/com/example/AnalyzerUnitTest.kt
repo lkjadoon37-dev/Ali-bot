@@ -188,7 +188,7 @@ class AnalyzerUnitTest {
   }
 
   @Test
-  fun `live SMC and reversal engines wait until 25 reliable candles exist`() {
+  fun `live SMC and reversal engines are not blocked by 25 candle or timer gate`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     ).takeLast(12)
@@ -214,8 +214,9 @@ class AnalyzerUnitTest {
 
     assertEquals(SignalAction.WAIT, result.smcSignal)
     assertEquals(SignalAction.WAIT, result.reversalSignal)
-    assertEquals("DATA REQUIRED", result.reversalPhase)
-    assertTrue(result.smcDecisionSummary.contains("25"))
+    assertTrue("12 reliable candles should pass the engine data gate", result.reversalPhase != "DATA REQUIRED")
+    assertTrue("SMC must not be blocked by the old 25-candle gate", !result.smcDecisionSummary.contains("25 reliable"))
+    assertTrue("Reversal engine should return its own analysis", result.reversalSummary.isNotBlank())
   }
 
   private fun parserElementsWithActiveTimer(): List<OcrTextElement> {
