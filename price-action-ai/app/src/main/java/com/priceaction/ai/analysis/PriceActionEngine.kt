@@ -14,7 +14,7 @@ class PriceActionEngine(
     private val roundStep: Double = 0.005,
     private val roundToleranceFraction: Double = 0.12
 ) {
-    fun analyze(current: Candle, previous: List<Candle>, priceScaleCalibrated: Boolean = false): Signal {
+    fun analyze(current: Candle, previous: List<Candle>, priceScaleCalibrated: Boolean = false, intrabar: IntrabarPressureSnapshot? = null): Signal {
         val reasons = mutableListOf<String>()
         val range = current.range
         val bodyRatio = current.bodyRatio
@@ -54,6 +54,27 @@ class PriceActionEngine(
             if (current.range > avgRange * 1.35) {
                 if (current.bullish) bull += 8 else if (current.bearish) bear += 8
                 reasons += "Current range expanded versus recent candles"
+            }
+        }
+
+        // Intrabar pressure is estimated from successive screen-frame prices, never actual volume.
+        if (intrabar != null && intrabar.totalMoves >= 4) {
+            when {
+                intrabar.upRatio >= 0.68 -> { bull += 18; reasons += "Intrabar price updates favored buyers" }
+                intrabar.downRatio >= 0.68 -> { bear += 18; reasons += "Intrabar price updates favored sellers" }
+                else -> reasons += "Intrabar movement was mixed"
+            }
+        }
+        val swingWindow = previous.takeLast(8)
+        if (swingWindow.size >= 3) {
+            val priorLow = swingWindow.minOf { it.low }
+            val priorHigh = swingWindow.maxOf { it.high }
+            val tolerance = (swingWindow.map { it.range }.average() * 0.12).coerceAtLeast(1e-8)
+            if (current.low <= priorLow + tolerance && current.bullish && current.closeLocation >= 0.60) {
+                bull += 12; reasons += "Bullish reaction near recent swing low"
+            }
+            if (current.high >= priorHigh - tolerance && current.bearish && current.closeLocation <= 0.40) {
+                bear += 12; reasons += "Bearish reaction near recent swing high"
             }
         }
 
