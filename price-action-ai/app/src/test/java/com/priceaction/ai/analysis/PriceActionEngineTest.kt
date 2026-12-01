@@ -45,7 +45,7 @@ class PriceActionEngineTest {
             Candle(1.1035,1.1050,1.1030,1.1045),
             Candle(1.1045,1.1060,1.1040,1.1055)
         )
-        val weakRed = Candle(1.1055,1.1058,1.1048,1.1050)
+        val weakRed = Candle(1.1060,1.1075,1.1045,1.1045)
         val s = engine.analyze(weakRed, rising)
         assertEquals(Direction.WAIT, s.direction)
         assertTrue(s.reasons.any { it.contains("PUT blocked") })
