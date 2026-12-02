@@ -32,5 +32,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: price-action-ai-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: price-action-ai/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
