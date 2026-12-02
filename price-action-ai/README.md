@@ -17,3 +17,6 @@ The first screen sampler detects common red/green candle pixels and converts the
 From this folder: `gradle testDebugUnitTest assembleDebug`.
 
 GitHub Actions builds and uploads `price-action-ai-debug-apk`.
+
+## Verification
+The standalone Price Action AI workflow is run from this project directory; the root Ali-bot `app/` module is not the APK target.
