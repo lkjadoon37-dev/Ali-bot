@@ -13,11 +13,24 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
    if(gr||rd){hits[i]++;minY[i]=min(minY[i],y);maxY[i]=max(maxY[i],y);if(gr)green[i]++ else red[i]++}
   }}
   val active=hits.indices.filter{hits[it]>=2};if(active.isEmpty())return emptyList()
-  val groups=mutableListOf<IntRange>();var start=active.first();var last=start
-  for(v in active.drop(1)){if(v-last>4){groups+=start..last;start=v};last=v};groups+=start..last
+  // Split at narrow candle gaps and at red/green changes. The old 8px gap
+  // threshold merged adjacent M1 candles into one false OHLC bar.
+  val groups=mutableListOf<List<Int>>()
+  var currentGroup=mutableListOf<Int>()
+  for(v in active){
+   val prev=currentGroup.lastOrNull()
+   if(prev!=null){
+    val previousBull=green[prev]>=red[prev]
+    val currentBull=green[v]>=red[v]
+    if(v-prev>1||previousBull!=currentBull){groups+=currentGroup.toList();currentGroup=mutableListOf()}
+   }
+   currentGroup+=v
+  }
+  if(currentGroup.isNotEmpty())groups+=currentGroup.toList()
   val chartHeight=(bottom-top).toDouble()
-  return groups.mapNotNull{group->
-   val xs=group.filter{hits[it]>=2};if(xs.isEmpty())return@mapNotNull null
+  return groups.mapNotNull{xs->
+   // A single sampled column cannot reliably distinguish a candle body from its wick.
+   if(xs.size<2)return@mapNotNull null
    val hi=xs.minOf{minY[it]};val lo=xs.maxOf{maxY[it]};if(lo-hi<4)return@mapNotNull null
    val isBull=xs.sumOf{green[it]}>=xs.sumOf{red[it]}
    val bodyRows=mutableListOf<Int>();val xStart=left+xs.first();val xEnd=left+xs.last()
