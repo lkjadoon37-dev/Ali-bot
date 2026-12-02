@@ -67,12 +67,19 @@ class PriceActionEngineTest {
     }
 
 
-    @Test fun bullishRecoveryCancelsBearishEngulfingSetup() {
-        val red = Candle(1.1025, 1.1026, 1.1000, 1.1002)
-        val greenRecovery = Candle(1.1002, 1.1020, 1.1001, 1.1015)
-        val s = engine.analyze(greenRecovery, listOf(red))
-        assertTrue(s.reasons.any { it.contains("Bearish setup cancelled") })
-        assertTrue(s.direction != Direction.PUT)
+    @Test fun repeatedStrongSupportRejectionCallsAfterBullishClose() {
+        val history = listOf(
+            Candle(1.1020, 1.1030, 1.1000, 1.1025),
+            Candle(1.1025, 1.1032, 1.1001, 1.1010),
+            Candle(1.1010, 1.1020, 1.1000, 1.1015),
+            Candle(1.1015, 1.1018, 1.1001, 1.1002)
+        )
+        val bullishBounce = Candle(1.1004, 1.1020, 1.1000, 1.1018)
+        val s = engine.analyze(bullishBounce, history)
+        assertEquals(Direction.CALL, s.direction)
+        assertEquals("BULLISH SUPPORT BOUNCE", s.candleType)
+        assertTrue(s.reasons.any { it.contains("Strong support detected") })
+        assertTrue(s.reasons.any { it.contains("Bullish support rejection confirmed") })
     }
 
     @Test fun repeatedSupportRetestBlocksPutEvenIfCurrentCandleIsRed() {
