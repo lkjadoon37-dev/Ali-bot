@@ -47,7 +47,7 @@ object CandlestickPatternEngine {
             !p2.isBullish && !p.isBullish && !c.isBullish &&
             p2.bodyRatio >= 0.50 && p.bodyRatio >= 0.45 && c.bodyRatio >= 0.45 &&
             p.close < p2.close && c.close < p.close &&
-            p.open in p2.close..p2.open && c.open in p.close..p.open
+            p.open <= p2.open && p.open >= p2.close && c.open <= p.open && c.open >= p.close
         ) return CandlestickPattern.THREE_BLACK_CROWS
 
         // Continuation patterns: strong trend candle, three small counter candles, then resumption.
