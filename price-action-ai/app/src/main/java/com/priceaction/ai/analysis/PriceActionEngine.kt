@@ -15,6 +15,7 @@ class PriceActionEngine(
     private val roundToleranceFraction: Double = 0.12
 ) {
     private val contextAnalyzer = PriceActionContextAnalyzer()
+    private val candlePatternAnalyzer = CandlePatternAnalyzer()
 
     fun analyze(
         current: Candle,
@@ -147,6 +148,13 @@ class PriceActionEngine(
         bear += context.bear
         reasons += context.reasons
 
+        // Dedicated OHLC pattern recognition. Shape recognition is separate from signal direction.
+        val pattern = candlePatternAnalyzer.analyze(current, previous)
+        reasons += pattern.reasons
+        if (pattern.name != "MIXED") candleType = pattern.name
+        if (pattern.bullishConfirmation) bull += 20
+        if (pattern.bearishConfirmation) bear += 20
+
         var roundEvent = "NOT CALIBRATED"
         if (priceScaleCalibrated && roundStep > 0.0) {
             val nearest = (current.close / roundStep).roundToInt() * roundStep
@@ -184,6 +192,10 @@ class PriceActionEngine(
             (prev != null && current.bullish && current.close > prev.high)
 
         val direction = when {
+            pattern.blockDirection -> {
+                reasons += "Signal blocked: candle pattern needs a later closed-candle confirmation"
+                Direction.WAIT
+            }
             rawDirection == Direction.PUT && bullishTrend && !bearishReversalConfirmed -> {
                 reasons += "PUT blocked: bullish trend has no confirmed bearish reversal"
                 Direction.WAIT
