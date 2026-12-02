@@ -72,11 +72,8 @@ internal class CandlePatternAnalyzer {
         val bodyCenter = ((bodyLow + bodyHigh) / 2.0 - c.low) / range
         val trend = trend(history)
 
-        if (bodyRatio <= 0.10) return Shape("DOJI")
-        if (bodyRatio <= 0.30 && upperRatio >= 0.20 && lowerRatio >= 0.20) {
-            return Shape("SPINNING TOP")
-        }
-
+        // Check asymmetric rejection wicks before DOJI: a tiny real body with
+        // one dominant wick is a rejection candle, not a neutral doji.
         val longLower = lower >= maxOf(body * 2.0, range * 0.45)
         val longUpper = upper >= maxOf(body * 2.0, range * 0.45)
         val shortUpper = upperRatio <= 0.25
@@ -95,6 +92,12 @@ internal class CandlePatternAnalyzer {
                 Trend.UP -> "SHOOTING STAR"
                 Trend.UNKNOWN -> "UPPER-WICK REJECTION (CONTEXT UNCLEAR)"
             })
+        }
+
+        // Only classify as indecision after ruling out a clear one-sided wick rejection.
+        if (bodyRatio <= 0.10) return Shape("DOJI")
+        if (bodyRatio <= 0.30 && upperRatio >= 0.20 && lowerRatio >= 0.20) {
+            return Shape("SPINNING TOP")
         }
         return Shape("MIXED")
     }
