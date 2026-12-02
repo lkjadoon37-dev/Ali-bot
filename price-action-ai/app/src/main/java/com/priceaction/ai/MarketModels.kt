@@ -26,5 +26,12 @@ data class Signal(
     val buyingPressure: Int,
     val sellingPressure: Int,
     val candleType: String,
-    val roundNumberEvent: String
+    val roundNumberEvent: String,
+    val supportLevel: Double? = null,
+    val resistanceLevel: Double? = null,
+    val supportStrength: Int = 0,
+    val resistanceStrength: Int = 0,
+    val supportTouches: Int = 0,
+    val resistanceTouches: Int = 0,
+    val levelWarning: String = "NO STRONG LEVEL NEAR CURRENT PRICE"
 )

@@ -106,4 +106,18 @@ class PriceActionEngineTest {
         val s = engine.analyze(latestClosed, history)
         assertEquals(Direction.WAIT, s.direction)
     }
+
+    @Test fun repeatedSwingLowsProduceStrongSupport() {
+        val candles=mutableListOf<Candle>()
+        repeat(28){i->candles+=if(i==4||i==10||i==16||i==22) Candle(1.1009,1.1013,1.1000,1.1011) else Candle(1.1015,1.1022,1.1010,1.1018)}
+        candles+=Candle(1.1005,1.1020,1.1000,1.1017)
+        val levels=PriceLevelAnalyzer().analyze(candles)
+        assertTrue(levels.supportPrice!=null);assertTrue(levels.supportTouches>=3);assertTrue(levels.supportStrength>=55);assertTrue(levels.supportRejection)
+    }
+    @Test fun unconfirmedBearishEngulfingWaitsForNextClosedCandle() {
+        val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
+        val engulfing=Candle(1.1022,1.1023,1.1000,1.1002)
+        val signal=engine.analyze(engulfing,history)
+        assertTrue(signal.reasons.any{it.contains("NEXT fully closed candle")})
+    }
 }

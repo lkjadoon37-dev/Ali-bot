@@ -58,11 +58,11 @@ class ScreenCaptureService:Service(){
        val step=prefsNow.getString("calibration_step","0.005")?.toDoubleOrNull()?:0.005
        val calibration=if(top!=null&&bottom!=null) PriceScaleCalibration(top,bottom,step).takeIf{it.isValid} else null
        val rawClosed=candles[candles.lastIndex-1]
-       val rawHistory=candles.dropLast(2).takeLast(20)
+       val rawHistory=candles.dropLast(2).takeLast(60)
        val closed=if(calibration!=null) calibration.toRealPrice(rawClosed) else rawClosed
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null)
-       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
+       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putString("supportLevel",s.supportLevel?.toString()?: "").putString("resistanceLevel",s.resistanceLevel?.toString()?: "").putInt("supportStrength",s.supportStrength).putInt("resistanceStrength",s.resistanceStrength).putInt("supportTouches",s.supportTouches).putInt("resistanceTouches",s.resistanceTouches).putString("levelWarning",s.levelWarning).putLong("lastSignalMinute",now).apply()
        updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType)
       }else {prefs.edit().putString("direction","WAIT").putString("reasons","Not enough candles at minute boundary").putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  NOT ENOUGH CANDLES")}
       lastDeviceMinute=now

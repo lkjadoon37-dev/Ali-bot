@@ -44,10 +44,22 @@ class PriceActionEngine(
         val trendUp = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close > a.close } >= 2
         val trendDown = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close < a.close } >= 2
         val patterns = detectPatterns(current, previous, trendUp, trendDown)
-        patterns.forEach { p ->
-            if (p.side > 0) bull += p.weight else if (p.side < 0) bear += p.weight
-            reasons += "${p.name}: ${p.note}"
-            if (p.weight >= 18.0 || candleType == "MIXED") candleType = p.name
+        val reversalPatterns = setOf("BULLISH ENGULFING","BEARISH ENGULFING","HAMMER","HANGING MAN","INVERTED HAMMER","SHOOTING STAR","BULLISH HARAMI","BEARISH HARAMI","PIERCING LINE","DARK CLOUD COVER","TWEEZER BOTTOM","TWEEZER TOP","MORNING STAR","EVENING STAR","OUTSIDE BAR")
+        patterns.filterNot{it.name in reversalPatterns}.forEach{p->
+            if(p.side>0)bull+=p.weight else if(p.side<0)bear+=p.weight
+            reasons+="${p.name}: ${p.note}"
+            if(p.weight>=18.0||candleType=="MIXED")candleType=p.name
+        }
+        patterns.filter{it.name in reversalPatterns}.forEach{reasons+="${it.name} detected; waiting for the NEXT fully closed candle to confirm reversal"}
+        val patternCandle=previous.lastOrNull()
+        if(patternCandle!=null&&previous.size>=2){
+            val found=detectPatterns(patternCandle,previous.dropLast(1),trendUp,trendDown)
+            if(found.any{it.name=="BULLISH ENGULFING"}&&current.bullish&&current.close>patternCandle.high){
+                bull+=28.0;reasons+="Bullish engulfing confirmed by next closed candle above pattern high";candleType="CONFIRMED BULLISH ENGULFING"
+            }
+            if(found.any{it.name=="BEARISH ENGULFING"}&&current.bearish&&current.close<patternCandle.low){
+                bear+=28.0;reasons+="Bearish engulfing confirmed by next closed candle below pattern low";candleType="CONFIRMED BEARISH ENGULFING"
+            }
         }
 
         // Recent closed-candle sequence is stronger context than an isolated old pattern.
@@ -104,101 +116,24 @@ class PriceActionEngine(
             }
         }
 
-        // Level-first price action framework inspired by YTC TST / BOF / BPB:
-        // 1) test/rejection at repeated support or resistance,
-        // 2) failed breakout (wick through, close back inside),
-        // 3) breakout pullback/retest (previous close beyond, current retest holds).
-        val levelWindow = previous.takeLast(12)
-        val levelAvgRange = levelWindow.map { it.range }.average()
-            .takeIf { it > 0.0 } ?: current.range
-        val levelTolerance = (levelAvgRange * 0.22).coerceAtLeast(1e-9)
-        val lows = levelWindow.map { it.low }
-        val highs = levelWindow.map { it.high }
-        fun clusteredLevel(values: List<Double>): Pair<Double?, Int> {
-            if (values.isEmpty()) return null to 0
-            val index = values.indices.maxByOrNull { i ->
-                values.count { abs(it - values[i]) <= levelTolerance }
-            } ?: return null to 0
-            val level = values[index]
-            return level to values.count { abs(it - level) <= levelTolerance }
-        }
-        val (support, supportTouches) = clusteredLevel(lows)
-        val (resistance, resistanceTouches) = clusteredLevel(highs)
-        val atSupport = support != null && supportTouches >= 2 &&
-            current.low <= support + levelTolerance && current.close >= support - levelTolerance
-        val atResistance = resistance != null && resistanceTouches >= 2 &&
-            current.high >= resistance - levelTolerance && current.close <= resistance + levelTolerance
-        val prevClosed = previous.lastOrNull()
-
-        // TST: touch a proven level and close away from it with rejection evidence.
-        val supportBounce = atSupport && current.bullish &&
-            current.close >= support!! + levelTolerance * 0.50 &&
-            current.closeLocation >= 0.60 &&
-            (current.lowerWick / current.range >= 0.20 || current.bodyRatio >= 0.45)
-        val resistanceRejection = atResistance && current.bearish &&
-            current.close <= resistance!! - levelTolerance * 0.50 &&
-            current.closeLocation <= 0.40 &&
-            (current.upperWick / current.range >= 0.20 || current.bodyRatio >= 0.45)
-
-        // BOF / liquidity-sweep description: wick crosses the zone, but the candle
-        // closes back on the original side. A wick alone is never treated as a break.
-        val supportSweepReclaim = support != null && supportTouches >= 2 &&
-            current.low < support - levelTolerance * 0.15 &&
-            current.close > support + levelTolerance * 0.25 &&
-            current.bullish && current.closeLocation >= 0.62
-        val resistanceSweepReject = resistance != null && resistanceTouches >= 2 &&
-            current.high > resistance + levelTolerance * 0.15 &&
-            current.close < resistance - levelTolerance * 0.25 &&
-            current.bearish && current.closeLocation <= 0.38
-
-        // BPB: a prior CLOSED candle has broken the level; this candle retests
-        // it from the other side and closes back in the breakout direction.
-        val bullishRetest = resistance != null && resistanceTouches >= 2 &&
-            prevClosed != null && prevClosed.close > resistance + levelTolerance * 0.30 &&
-            current.low <= resistance + levelTolerance &&
-            current.close > resistance + levelTolerance * 0.25 && current.bullish
-        val bearishRetest = support != null && supportTouches >= 2 &&
-            prevClosed != null && prevClosed.close < support - levelTolerance * 0.30 &&
-            current.high >= support - levelTolerance &&
-            current.close < support - levelTolerance * 0.25 && current.bearish
-
-        val bullishLevelSetup = supportBounce || supportSweepReclaim || bullishRetest
-        val bearishLevelSetup = resistanceRejection || resistanceSweepReject || bearishRetest
-        val supportRiskZone = atSupport && !supportBounce && !supportSweepReclaim && !bearishRetest
-        val resistanceRiskZone = atResistance && !resistanceRejection && !resistanceSweepReject && !bullishRetest
-
-        if (support != null && supportTouches >= 2)
-            reasons += "Repeated support zone identified ($supportTouches tests)"
-        if (resistance != null && resistanceTouches >= 2)
-            reasons += "Repeated resistance zone identified ($resistanceTouches tests)"
-        if (supportBounce) reasons += "TST bullish bounce: closed bullish rejection from repeated support"
-        if (supportSweepReclaim) reasons += "BOF bullish failed breakdown: swept support then closed back above it"
-        if (resistanceRejection) reasons += "TST bearish rejection: closed bearish rejection from repeated resistance"
-        if (resistanceSweepReject) reasons += "BOF bearish failed breakout: swept resistance then closed back below it"
-        if (bullishRetest) reasons += "BPB bullish retest: former resistance held as support"
-        if (bearishRetest) reasons += "BPB bearish retest: former support held as resistance"
-        if (supportRiskZone) reasons += "PUT blocked: price is testing support without confirmed breakdown"
-        if (resistanceRiskZone) reasons += "CALL blocked: price is testing resistance without confirmed breakout"
-
-        if (bullishLevelSetup) {
-            bull += 42.0
-            candleType = when {
-                supportSweepReclaim -> "BULLISH FAILED BREAKDOWN"
-                bullishRetest -> "BULLISH BREAKOUT RETEST"
-                else -> "BULLISH SUPPORT BOUNCE"
-            }
-        }
-        if (bearishLevelSetup) {
-            bear += 42.0
-            candleType = when {
-                resistanceSweepReject -> "BEARISH FAILED BREAKOUT"
-                bearishRetest -> "BEARISH BREAKDOWN RETEST"
-                else -> "BEARISH RESISTANCE REJECTION"
-            }
-        }
-
-        val conflictingLevelSetups = bullishLevelSetup && bearishLevelSetup
-        if (conflictingLevelSetups) reasons += "Conflicting support and resistance reactions: WAIT for one side to resolve"
+        // Strong swing levels from up to 80 closed candles.
+        val levels=PriceLevelAnalyzer().analyze(previous+current)
+        val supportNear=levels.supportNear&&!levels.supportBreakConfirmed
+        val resistanceNear=levels.resistanceNear&&!levels.resistanceBreakConfirmed
+        val bullishLevelSetup=levels.supportRejection
+        val bearishLevelSetup=levels.resistanceRejection
+        val supportRiskZone=supportNear&&!bullishLevelSetup
+        val resistanceRiskZone=resistanceNear&&!bearishLevelSetup
+        if(levels.supportPrice!=null)reasons+="Support ${"%.6f".format(java.util.Locale.US,levels.supportPrice)} • strength ${levels.supportStrength}/100 • ${levels.supportTouches} swing tests"
+        if(levels.resistancePrice!=null)reasons+="Resistance ${"%.6f".format(java.util.Locale.US,levels.resistancePrice)} • strength ${levels.resistanceStrength}/100 • ${levels.resistanceTouches} swing tests"
+        if(levels.supportNear)reasons+="SUPPORT WARNING: avoid PUT until a confirmed close breaks support"
+        if(levels.resistanceNear)reasons+="RESISTANCE WARNING: avoid CALL until a confirmed close breaks resistance"
+        if(levels.supportRejection){bull+=42.0;reasons+="Confirmed bullish rejection from repeated support";candleType="BULLISH SUPPORT REJECTION"}
+        if(levels.resistanceRejection){bear+=42.0;reasons+="Confirmed bearish rejection from repeated resistance";candleType="BEARISH RESISTANCE REJECTION"}
+        if(levels.supportBreakConfirmed)reasons+="Support break confirmed by two consecutive closed candles"
+        if(levels.resistanceBreakConfirmed)reasons+="Resistance break confirmed by two consecutive closed candles"
+        val conflictingLevelSetups=bullishLevelSetup&&bearishLevelSetup
+        if(conflictingLevelSetups)reasons+="Conflicting support/resistance reactions: WAIT"
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
@@ -222,7 +157,10 @@ class PriceActionEngine(
             Direction.WAIT -> 0
         }
         if (reasons.isEmpty()) reasons += "No clear candle-side advantage"
-        return Signal(direction, confidence, reasons, buyPct, sellPct, candleType, roundEvent)
+        return Signal(direction,confidence,reasons,buyPct,sellPct,candleType,roundEvent,
+            supportLevel=levels.supportPrice,resistanceLevel=levels.resistancePrice,
+            supportStrength=levels.supportStrength,resistanceStrength=levels.resistanceStrength,
+            supportTouches=levels.supportTouches,resistanceTouches=levels.resistanceTouches,levelWarning=levels.warning)
     }
 
     private fun detectPatterns(c: Candle, prior: List<Candle>, trendUp: Boolean, trendDown: Boolean): List<Pattern> {
