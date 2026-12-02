@@ -78,8 +78,8 @@ class PriceActionEngineTest {
         val s = engine.analyze(bullishBounce, history)
         assertEquals(Direction.CALL, s.direction)
         assertEquals("BULLISH SUPPORT BOUNCE", s.candleType)
-        assertTrue(s.reasons.any { it.contains("Strong support detected") })
-        assertTrue(s.reasons.any { it.contains("Bullish support rejection confirmed") })
+        assertTrue(s.reasons.any { it.contains("Repeated support zone identified") })
+        assertTrue(s.reasons.any { it.contains("TST bullish bounce") })
     }
 
     @Test fun repeatedSupportRetestBlocksPutEvenIfCurrentCandleIsRed() {
