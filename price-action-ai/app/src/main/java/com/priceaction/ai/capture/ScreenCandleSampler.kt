@@ -47,7 +47,7 @@ class ScreenCandleSampler(
             }
         }
 
-        val active = hits.indices.filter { hits[it] >= 2 }
+        // Keep narrow candles too: a one-column doji must not disappear just because its body is tiny.\n        val active = hits.indices.filter { hits[it] >= 1 }
         if (active.isEmpty()) return emptyList()
         val groups = mutableListOf<IntRange>()
         var start = active.first()
@@ -63,7 +63,7 @@ class ScreenCandleSampler(
 
         val chartHeight = (bottom - top).toDouble()
         return groups.mapNotNull { group ->
-            val columns = group.filter { hits[it] >= 2 }
+            val columns = group.filter { hits[it] >= 1 }
             if (columns.isEmpty()) return@mapNotNull null
             val highY = columns.minOf { minY[it] }
             val lowY = columns.maxOf { maxY[it] }
@@ -72,7 +72,7 @@ class ScreenCandleSampler(
             val xStart = left + columns.first()
             val xEnd = left + columns.last()
             val bodyRows = mutableListOf<Triple<Int, Int, Int>>()
-            val rowThreshold = max(2, (columns.size * 0.30).toInt())
+            val rowThreshold = max(1, (columns.size * 0.30).toInt())
             for (y in highY..lowY step 2) {
                 var greenCount = 0
                 var redCount = 0
