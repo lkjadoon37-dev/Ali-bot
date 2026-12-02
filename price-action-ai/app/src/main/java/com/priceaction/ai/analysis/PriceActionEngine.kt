@@ -125,8 +125,8 @@ class PriceActionEngine(
         val bearishLevelSetup=levels.resistanceRejection
         val supportRiskZone=supportNear&&!bullishLevelSetup
         val resistanceRiskZone=resistanceNear&&!bearishLevelSetup
-        if(levels.supportPrice!=null)reasons+="Support ${"%.6f".format(java.util.Locale.US,levels.supportPrice)} • strength ${levels.supportStrength}/100 • ${levels.supportTouches} swing tests"
-        if(levels.resistancePrice!=null)reasons+="Resistance ${"%.6f".format(java.util.Locale.US,levels.resistancePrice)} • strength ${levels.resistanceStrength}/100 • ${levels.resistanceTouches} swing tests"
+        if(levels.supportPrice!=null&&priceScaleCalibrated)reasons+="Support ${"%.6f".format(java.util.Locale.US,levels.supportPrice)} • strength ${levels.supportStrength}/100 • ${levels.supportTouches} swing tests" else if(levels.supportPrice!=null)reasons+="Support zone detected in chart-relative coordinates; calibrate price scale to show exact price"
+        if(levels.resistancePrice!=null&&priceScaleCalibrated)reasons+="Resistance ${"%.6f".format(java.util.Locale.US,levels.resistancePrice)} • strength ${levels.resistanceStrength}/100 • ${levels.resistanceTouches} swing tests" else if(levels.resistancePrice!=null)reasons+="Resistance zone detected in chart-relative coordinates; calibrate price scale to show exact price"
         if(levels.supportNear)reasons+="SUPPORT WARNING: avoid PUT until a confirmed close breaks support"
         if(levels.resistanceNear)reasons+="RESISTANCE WARNING: avoid CALL until a confirmed close breaks resistance"
         if(levels.supportRejection){bull+=42.0;reasons+="Confirmed bullish rejection from repeated support";candleType="BULLISH SUPPORT REJECTION"}
@@ -160,9 +160,9 @@ class PriceActionEngine(
         }
         if (reasons.isEmpty()) reasons += "No clear candle-side advantage"
         return Signal(direction,confidence,reasons,buyPct,sellPct,candleType,roundEvent,
-            supportLevel=levels.supportPrice,resistanceLevel=levels.resistancePrice,
+            supportLevel=if(priceScaleCalibrated)levels.supportPrice else null,resistanceLevel=if(priceScaleCalibrated)levels.resistancePrice else null,
             supportStrength=levels.supportStrength,resistanceStrength=levels.resistanceStrength,
-            supportTouches=levels.supportTouches,resistanceTouches=levels.resistanceTouches,levelWarning=levels.warning)
+            supportTouches=levels.supportTouches,resistanceTouches=levels.resistanceTouches,levelWarning=if(priceScaleCalibrated)levels.warning else "PRICE SCALE NOT CALIBRATED • relative level warnings only")
     }
 
     private fun detectPatterns(c: Candle, prior: List<Candle>, trendUp: Boolean, trendDown: Boolean): List<Pattern> {
