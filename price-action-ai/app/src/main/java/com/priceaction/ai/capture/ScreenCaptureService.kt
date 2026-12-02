@@ -132,8 +132,8 @@ class ScreenCaptureService : Service() {
                                     ?.toDoubleOrNull() ?: 0.005
                                 val fitted = PriceScaleCalibration.fromAxisLabels(
                                     axisPoints,
-                                    ocrBitmap.height * CHART_TOP_FRACTION,
-                                    ocrBitmap.height * CHART_BOTTOM_FRACTION,
+                                    ocrBitmap.height.toDouble() * CHART_TOP_FRACTION,
+                                    ocrBitmap.height.toDouble() * CHART_BOTTOM_FRACTION,
                                     roundStep
                                 )
                                 if (fitted != null) {
