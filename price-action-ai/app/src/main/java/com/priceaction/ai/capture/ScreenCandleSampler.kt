@@ -27,9 +27,10 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
   for(v in active){
    val prev=currentGroup.lastOrNull()
    if(prev!=null){
-    val previousBull=green[prev]>=red[prev]
-    val currentBull=green[v]>=red[v]
-    if(v-prev>1||previousBull!=currentBull){groups+=currentGroup.toList();currentGroup=mutableListOf()}
+    // Columns are sampled every 2 screen pixels. A difference of 2 is
+    // contiguous; split only when a real gap exists. Do not split on colour:
+    // anti-aliased candle edges can briefly change their dominant colour.
+    if(v-prev>2){groups+=currentGroup.toList();currentGroup=mutableListOf()}
    }
    currentGroup+=v
   }
