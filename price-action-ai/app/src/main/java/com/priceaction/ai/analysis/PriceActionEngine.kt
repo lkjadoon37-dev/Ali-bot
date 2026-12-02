@@ -197,10 +197,14 @@ class PriceActionEngine(
             }
         }
 
+        val conflictingLevelSetups = bullishLevelSetup && bearishLevelSetup
+        if (conflictingLevelSetups) reasons += "Conflicting support and resistance reactions: WAIT for one side to resolve"
+
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
+            conflictingLevelSetups -> Direction.WAIT
             bullishLevelSetup -> Direction.CALL
             bearishLevelSetup -> Direction.PUT
             momentumConflict -> Direction.WAIT
