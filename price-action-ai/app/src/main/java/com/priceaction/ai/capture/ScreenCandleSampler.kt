@@ -4,6 +4,8 @@ import com.priceaction.ai.Candle
 import kotlin.math.max
 import kotlin.math.min
 class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val rightFraction:Float=0.82f,private val topFraction:Float=0.14f,private val bottomFraction:Float=0.78f) {
+ var diagnostics:String = "Scanner starting"
+  private set
  fun sample(bitmap:Bitmap):List<Candle>{
   val left=(bitmap.width*leftFraction).toInt().coerceIn(0,bitmap.width-1); val right=(bitmap.width*rightFraction).toInt().coerceIn(left+1,bitmap.width)
   val top=(bitmap.height*topFraction).toInt().coerceIn(0,bitmap.height-1); val bottom=(bitmap.height*bottomFraction).toInt().coerceIn(top+1,bitmap.height)
@@ -12,7 +14,12 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
    val gr=g>r*1.22&&g>b*1.12&&g>75;val rd=r>g*1.28&&r>b*1.18&&r>85
    if(gr||rd){hits[i]++;minY[i]=min(minY[i],y);maxY[i]=max(maxY[i],y);if(gr)green[i]++ else red[i]++}
   }}
-  val active=hits.indices.filter{hits[it]>=2};if(active.isEmpty())return emptyList()
+  val active=hits.indices.filter{hits[it]>=2}
+  val greenPixels=green.sum();val redPixels=red.sum()
+  if(active.isEmpty()){
+   diagnostics="Screen ${bitmap.width}x${bitmap.height} | ROI x:${left}-${right} y:${top}-${bottom} | green:$greenPixels red:$redPixels | active columns:0 | candles:0"
+   return emptyList()
+  }
   // Split at narrow candle gaps and at red/green changes. The old 8px gap
   // threshold merged adjacent M1 candles into one false OHLC bar.
   val groups=mutableListOf<List<Int>>()
@@ -27,11 +34,13 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
    currentGroup+=v
   }
   if(currentGroup.isNotEmpty())groups+=currentGroup.toList()
+  var rejectedGroups=0
   val chartHeight=(bottom-top).toDouble()
   return groups.mapNotNull{xs->
    // A single sampled column cannot reliably distinguish a candle body from its wick.
-   if(xs.size<2)return@mapNotNull null
-   val hi=xs.minOf{minY[it]};val lo=xs.maxOf{maxY[it]};if(lo-hi<4)return@mapNotNull null
+   if(xs.size<2){rejectedGroups++;return@mapNotNull null}
+   val hi=xs.minOf{minY[it]};val lo=xs.maxOf{maxY[it]}
+   if(lo-hi<4){rejectedGroups++;return@mapNotNull null}
    val isBull=xs.sumOf{green[it]}>=xs.sumOf{red[it]}
    val bodyRows=mutableListOf<Int>();val xStart=left+xs.first();val xEnd=left+xs.last()
    for(y in hi..lo step 2){var colored=0;for(x in xStart..xEnd step 2){val c=bitmap.getPixel(x,y);val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
@@ -42,6 +51,8 @@ class ScreenCandleSampler(private val leftFraction:Float=0.04f,private val right
    fun price(y:Int)=2.0-(y-top)/chartHeight
    val h=price(hi);val l=price(lo);val o=price(openY);val c=price(closeY)
    runCatching{Candle(o,max(h,max(o,c)),min(l,min(o,c)),c)}.getOrNull()
-  }.takeLast(80)
+  }.takeLast(80).also{result->
+   diagnostics="Screen ${bitmap.width}x${bitmap.height} | ROI x:${left}-${right} y:${top}-${bottom} | green:$greenPixels red:$redPixels | active columns:${active.size} | groups:${groups.size} | rejected:$rejectedGroups | candles:${result.size}"
+  }
  }
 }
