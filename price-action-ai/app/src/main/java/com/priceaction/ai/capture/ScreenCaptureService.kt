@@ -29,6 +29,7 @@ class ScreenCaptureService:Service(){
  private var lastDeviceMinute=-1L;private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
+  getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).apply()
   createChannel();startForeground(71,notification("Screen analysis is active"));createHud()
   val code=intent?.getIntExtra("resultCode",0)?:0
   val data:Intent?=if(Build.VERSION.SDK_INT>=33)intent?.getParcelableExtra("resultData",Intent::class.java) else @Suppress("DEPRECATION") intent?.getParcelableExtra("resultData")
@@ -75,14 +76,14 @@ class ScreenCaptureService:Service(){
   if(Build.VERSION.SDK_INT<26||!android.provider.Settings.canDrawOverlays(this))return
   mainHandler.post{
    if(hudView!=null)return@post
-   val view=TextView(this).apply{setTextColor(Color.WHITE);textSize=14f;gravity=Gravity.CENTER;setPadding(18,12,18,12);text="PRICE ACTION AI • SCANNER ON";background=GradientDrawable().apply{setColor(0xDD17212B.toInt());cornerRadius=18f}}
-   val params=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=40}
+   val view=TextView(this).apply{setTextColor(Color.WHITE);textSize=12f;gravity=Gravity.CENTER;setPadding(12,6,12,6);text="PRICE ACTION AI • SCANNER ON";background=GradientDrawable().apply{setColor(0xDD17212B.toInt());cornerRadius=18f}}
+   val params=WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.CENTER_HORIZONTAL;y=0}
    runCatching{(getSystemService(WINDOW_SERVICE) as WindowManager).addView(view,params);hudView=view}
   }
  }
  private fun updateHud(value:String){mainHandler.post{hudView?.text="PRICE ACTION AI  •  "+value}}
  private fun stopCapture(){mainHandler.post{hudView?.let{runCatching{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)}};hudView=null};reader?.setOnImageAvailableListener(null,null);display?.release();display=null;reader?.close();reader=null;projection?.stop();projection=null;thread?.quitSafely();thread=null}
- override fun onDestroy(){stopCapture();super.onDestroy()}
+ override fun onDestroy(){getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).apply();stopCapture();super.onDestroy()}
  private fun createChannel(){if(Build.VERSION.SDK_INT>=26){val c=NotificationChannel("pa_capture","Price Action screen capture",NotificationManager.IMPORTANCE_LOW);(getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(c)}}
  private fun notification(text:String):Notification{val b=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,"pa_capture")else Notification.Builder(this);return b.setContentTitle("Price Action AI").setContentText(text).setSmallIcon(android.R.drawable.ic_menu_view).build()}
 }
