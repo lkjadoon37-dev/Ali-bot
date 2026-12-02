@@ -38,7 +38,7 @@ class PriceActionEngine(
         if (closePos >= 0.82) { bull += 18.0; reasons += "Close near candle high" }
         if (closePos <= 0.18) { bear += 18.0; reasons += "Close near candle low" }
         if (lowerRatio >= 0.45 && closePos >= 0.60) { bull += 24.0; candleType = "BULLISH WICK REJECTION"; reasons += "Long lower wick rejected lower prices" }
-        if (upperRatio >= 0.45 && closePos <= 0.40) { bear += 24.0; candleType = "BEARISH WICK REJECTION"; reasons += "Long upper wick rejected higher prices" }
+        if (upperRatio >= 0.45 && closePos <= 0.40) { bear += 42.0; candleType = "BEARISH WICK REJECTION"; reasons += "Long upper wick rejected higher prices" }
 
         val history = previous.takeLast(5)
         val trendUp = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close > a.close } >= 2
@@ -114,22 +114,20 @@ class PriceActionEngine(
         val p2 = prior.getOrNull(prior.lastIndex - 1)
         fun add(name: String, side: Int, weight: Double, note: String) { out += Pattern(name, side, weight, note) }
 
-        // Single-candle families: doji variants and rejection candles.
-        if (tinyBody) {
-            when {
-                lower >= 0.60 && upper <= 0.12 -> add("DRAGONFLY DOJI", if (trendDown) 1 else 0, 12.0, "Doji with a dominant lower shadow")
-                upper >= 0.60 && lower <= 0.12 -> add("GRAVESTONE DOJI", if (trendUp) -1 else 0, 12.0, "Doji with a dominant upper shadow")
-                upper >= 0.30 && lower >= 0.30 -> add("LONG-LEGGED DOJI", 0, 0.0, "Strong indecision with long shadows")
-                else -> add("DOJI", 0, 0.0, "Open and close are almost equal")
-            }
-        } else if (smallBody && lower >= 0.55 && upper <= 0.18) {
-            if (trendDown) add("HAMMER", 1, 20.0, "Small body and long lower shadow after falling candles")
+        // Give dominant-wick rejection shapes priority over the broad doji label.
+        if (smallBody && lower >= 0.55 && upper <= 0.18) {
+            if (trendDown) add(if (tinyBody) "HAMMER" else "HAMMER", 1, 20.0, "Small body and long lower shadow after falling candles")
             else if (trendUp) add("HANGING MAN", -1, 12.0, "Long lower shadow after rising candles; needs bearish confirmation")
             else add("LOWER-WICK HAMMER SHAPE", 0, 0.0, "Hammer-like shape without clear trend context")
         } else if (smallBody && upper >= 0.55 && lower <= 0.18) {
             if (trendDown) add("INVERTED HAMMER", 1, 16.0, "Long upper shadow after falling candles; needs bullish confirmation")
             else if (trendUp) add("SHOOTING STAR", -1, 20.0, "Long upper shadow after rising candles")
             else add("UPPER-WICK STAR SHAPE", 0, 0.0, "Star-like shape without clear trend context")
+        } else if (tinyBody) {
+            when {
+                upper >= 0.30 && lower >= 0.30 -> add("LONG-LEGGED DOJI", 0, 0.0, "Strong indecision with long shadows")
+                else -> add("DOJI", 0, 0.0, "Open and close are almost equal")
+            }
         }
 
         if (p != null) {
@@ -162,7 +160,7 @@ class PriceActionEngine(
         if (p2 != null && p != null) {
             val p2Mid = (p2.open + p2.close) / 2.0
             val smallMiddle = p.bodyRatio <= 0.35
-            if (p2.bearish && smallMiddle && c.bullish && c.close > p2Mid && trendDown)
+            if (p2.bearish && smallMiddle && c.bullish && c.close > p2Mid && (trendDown || (prior.size >= 3 && prior[prior.lastIndex - 2].close > p2.close)))
                 add("MORNING STAR", 1, 26.0, "Three-candle bullish reversal with recovery above first body midpoint")
             if (p2.bullish && smallMiddle && c.bearish && c.close < p2Mid && trendUp)
                 add("EVENING STAR", -1, 26.0, "Three-candle bearish reversal with close below first body midpoint")
