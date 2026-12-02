@@ -38,14 +38,14 @@ class PriceLevelAnalyzer {
         val nearDistance=avgRange*0.85
         val sNear=support!=null&&current.close>=support.price-tolerance&&current.close-support.price<=nearDistance
         val rNear=resistance!=null&&current.close<=resistance.price+tolerance&&resistance.price-current.close<=nearDistance
-        val sReject=support!=null&&support.strength>=45&&current.low<=support.upper+tolerance*0.20&&current.close>support.price+tolerance*0.12&&current.bullish&&current.closeLocation>=0.62&&current.lowerWick>=current.body*0.25
-        val rReject=resistance!=null&&resistance.strength>=45&&current.high>=resistance.lower-tolerance*0.20&&current.close<resistance.price-tolerance*0.12&&current.bearish&&current.closeLocation<=0.38&&current.upperWick>=current.body*0.25
+        val sReject=support!=null&&support.touches>=3&&support.rejections>=2&&support.strength>=55&&current.low<=support.upper+tolerance*0.20&&current.close>support.price+tolerance*0.12&&current.bullish&&current.closeLocation>=0.62&&current.lowerWick>=current.body*0.25
+        val rReject=resistance!=null&&resistance.touches>=3&&resistance.rejections>=2&&resistance.strength>=55&&current.high>=resistance.lower-tolerance*0.20&&current.close<resistance.price-tolerance*0.12&&current.bearish&&current.closeLocation<=0.38&&current.upperWick>=current.body*0.25
         val prev=candles.getOrNull(candles.lastIndex-1)
         val sBreak=support!=null&&prev!=null&&prev.close<support.lower&&current.close<support.lower
         val rBreak=resistance!=null&&prev!=null&&prev.close>resistance.upper&&current.close>resistance.upper
         val warning=when{
-            support!=null&&support.strength>=55&&sNear&&sReject->"STRONG SUPPORT REJECTION • POSSIBLE CALL"
-            resistance!=null&&resistance.strength>=55&&rNear&&rReject->"STRONG RESISTANCE REJECTION • POSSIBLE PUT"
+            support!=null&&support.touches>=3&&support.rejections>=2&&support.strength>=55&&sNear&&sReject->"STRONG SUPPORT REJECTION • POSSIBLE CALL"
+            resistance!=null&&resistance.touches>=3&&resistance.rejections>=2&&resistance.strength>=55&&rNear&&rReject->"STRONG RESISTANCE REJECTION • POSSIBLE PUT"
             support!=null&&support.strength>=55&&sNear&&!sBreak->"STRONG SUPPORT NEAR • WAIT FOR REJECTION OR TWO-CANDLE BREAK"
             resistance!=null&&resistance.strength>=55&&rNear&&!rBreak->"STRONG RESISTANCE NEAR • WAIT FOR REJECTION OR TWO-CANDLE BREAK"
             sBreak->"SUPPORT BROKEN • TWO CLOSED CANDLES"
