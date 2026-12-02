@@ -25,7 +25,7 @@ object CandlestickPatternEngine {
 
         // Three-candle reversal patterns have priority over single-candle labels.
         if (p2 != null && p != null && downTrend &&
-            p2.isBearish && p2.bodyRatio >= 0.45 &&
+            !p2.isBullish && p2.bodyRatio >= 0.45 &&
             p.bodyRatio <= 0.30 &&
             c.isBullish && c.close >= (p2.open + p2.close) / 2.0
         ) return CandlestickPattern.MORNING_STAR
