@@ -64,3 +64,5 @@ data class PriceLevelSnapshot(
     val supportBreakConfirmed:Boolean=false,val resistanceBreakConfirmed:Boolean=false,
     val warning:String="NOT ENOUGH CANDLES"
 )
+
+// Build-trigger marker: source and unit tests are validated by the Price Action AI APK workflow.
