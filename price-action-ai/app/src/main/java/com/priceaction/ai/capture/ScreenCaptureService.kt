@@ -23,8 +23,12 @@ import android.util.DisplayMetrics
 import android.view.WindowManager
 import android.view.Gravity
 import android.widget.TextView
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.priceaction.ai.analysis.PriceActionEngine
 import com.priceaction.ai.analysis.PriceScaleCalibration
+import com.priceaction.ai.analysis.AxisPricePoint
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -36,6 +40,9 @@ class ScreenCaptureService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sampler = ScreenCandleSampler()
     private val engine = PriceActionEngine()
+    private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private var lastOcrAttemptMs = 0L
+    private var ocrInProgress = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -97,6 +104,59 @@ class ScreenCaptureService : Service() {
                 val chart = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
                 try {
                     val candles = sampler.sample(chart)
+                    val calibrationNow = System.currentTimeMillis()
+                    if (!ocrInProgress && calibrationNow - lastOcrAttemptMs >= OCR_INTERVAL_MS) {
+                        lastOcrAttemptMs = calibrationNow
+                        ocrInProgress = true
+                        val imageForOcr = InputImage.fromBitmap(chart, 0)
+                        textRecognizer.process(imageForOcr)
+                            .addOnSuccessListener { visionText ->
+                                val axisPoints = visionText.textBlocks
+                                    .flatMap { it.lines }
+                                    .mapNotNull { line ->
+                                        val bounds = line.boundingBox ?: return@mapNotNull null
+                                        val centerX = bounds.exactCenterX()
+                                        val centerY = bounds.exactCenterY().toDouble()
+                                        if (centerX < chart.width * AXIS_LEFT_FRACTION ||
+                                            centerX > chart.width * AXIS_RIGHT_FRACTION ||
+                                            centerY < chart.height * CHART_TOP_FRACTION ||
+                                            centerY > chart.height * CHART_BOTTOM_FRACTION
+                                        ) return@mapNotNull null
+                                        val match = PRICE_LABEL_REGEX.find(line.text.replace(",", ".")) ?: return@mapNotNull null
+                                        val price = match.value.toDoubleOrNull() ?: return@mapNotNull null
+                                        AxisPricePoint(centerY, price)
+                                    }
+                                val prefsForCalibration = getSharedPreferences("price_action", MODE_PRIVATE)
+                                val roundStep = prefsForCalibration.getString("calibration_step", "0.005")
+                                    ?.toDoubleOrNull() ?: 0.005
+                                val fitted = PriceScaleCalibration.fromAxisLabels(
+                                    axisPoints,
+                                    chart.height * CHART_TOP_FRACTION,
+                                    chart.height * CHART_BOTTOM_FRACTION,
+                                    roundStep
+                                )
+                                if (fitted != null) {
+                                    prefsForCalibration.edit()
+                                        .putString("calibration_top", fitted.topPrice.toString())
+                                        .putString("calibration_bottom", fitted.bottomPrice.toString())
+                                        .putInt("calibration_labels_detected", axisPoints.size)
+                                        .putString("calibration_status", "AUTO CALIBRATED")
+                                        .apply()
+                                } else {
+                                    prefsForCalibration.edit()
+                                        .putInt("calibration_labels_detected", axisPoints.size)
+                                        .putString("calibration_status", "WAITING FOR 2+ VALID PRICE LABELS")
+                                        .apply()
+                                }
+                            }
+                            .addOnFailureListener { error ->
+                                getSharedPreferences("price_action", MODE_PRIVATE).edit()
+                                    .putString("calibration_status", "OCR ERROR: ${error.javaClass.simpleName}")
+                                    .apply()
+                            }
+                            .addOnCompleteListener { ocrInProgress = false }
+                    }
+
                     val now = System.currentTimeMillis() / 60000L
                     val prefs = getSharedPreferences("price_action", MODE_PRIVATE)
                     val closedCount = (candles.size - 1).coerceAtLeast(0)
@@ -277,5 +337,11 @@ class ScreenCaptureService : Service() {
     companion object {
         private const val MIN_CLOSED_CANDLES = 15
         private const val MAX_HISTORY_CANDLES = 120
+        private const val OCR_INTERVAL_MS = 2500L
+        private const val AXIS_LEFT_FRACTION = 0.80f
+        private const val AXIS_RIGHT_FRACTION = 0.995f
+        private const val CHART_TOP_FRACTION = 0.14f
+        private const val CHART_BOTTOM_FRACTION = 0.78f
+        private val PRICE_LABEL_REGEX = Regex("(?<!\\\\d)\\\\d{1,3}\\\\.\\\\d{3,8}(?!\\\\d)")
     }
 }
