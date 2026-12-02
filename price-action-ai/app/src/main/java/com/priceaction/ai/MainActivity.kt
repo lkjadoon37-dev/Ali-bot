@@ -3,6 +3,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -26,7 +28,15 @@ class MainActivity:ComponentActivity(){
   root.addView(TextView(this).apply{text="PRICE ACTION AI";textSize=25f})
   root.addView(TextView(this).apply{text="M1 • Candle Reaction • Round Numbers • One-Sided Momentum";textSize=13f})
   status=TextView(this).apply{text="Screen scanner not connected";textSize=16f;setPadding(0,28,0,18)};root.addView(status)
-  root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager;launcher.launch(m.createScreenCaptureIntent())}})
+  root.addView(Button(this).apply{text="START SCREEN SCAN";setOnClickListener{
+   if(Build.VERSION.SDK_INT>=23&&!Settings.canDrawOverlays(this@MainActivity)){
+    status.text="Allow Display over other apps, then press START SCREEN SCAN again."
+    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:$packageName")))
+   }else{
+    val m=getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    launcher.launch(m.createScreenCaptureIntent())
+   }
+  }})
   root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));status.text="Scanner stopped"}})
   root.addView(TextView(this).apply{text="\nROUND NUMBER CALIBRATION";textSize=16f})
   val topInput=EditText(this).apply{hint="Chart top price (visible top scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
