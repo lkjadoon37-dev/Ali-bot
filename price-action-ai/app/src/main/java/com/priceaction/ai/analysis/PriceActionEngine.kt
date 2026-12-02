@@ -104,44 +104,107 @@ class PriceActionEngine(
             }
         }
 
-        // Support is a PRICE-ACTION CONTEXT, not a blanket WAIT filter.
-        // Build a horizontal level from repeated lows in earlier closed candles,
-        // then look for a confirmed bullish rejection on the latest closed candle.
-        val supportWindow = previous.takeLast(12)
-        val supportAvgRange = supportWindow.map { it.range }.average()
+        // Level-first price action framework inspired by YTC TST / BOF / BPB:
+        // 1) test/rejection at repeated support or resistance,
+        // 2) failed breakout (wick through, close back inside),
+        // 3) breakout pullback/retest (previous close beyond, current retest holds).
+        val levelWindow = previous.takeLast(12)
+        val levelAvgRange = levelWindow.map { it.range }.average()
             .takeIf { it > 0.0 } ?: current.range
-        val supportTolerance = (supportAvgRange * 0.22).coerceAtLeast(1e-9)
-        val candidateLows = supportWindow.map { it.low }
-        val supportLevel = candidateLows.indices.maxByOrNull { i ->
-            candidateLows.count { abs(it - candidateLows[i]) <= supportTolerance }
-        }?.let { candidateLows[it] }
-        val supportTouchCount = supportLevel?.let { level ->
-            candidateLows.count { abs(it - level) <= supportTolerance }
-        } ?: 0
-        val atRecentSupport = supportLevel != null && supportTouchCount >= 2 &&
-            current.low <= supportLevel + supportTolerance &&
-            current.close >= supportLevel - supportTolerance
-        val supportBounceConfirmed = atRecentSupport && current.bullish &&
-            current.close >= supportLevel!! + supportTolerance * 0.50 &&
+        val levelTolerance = (levelAvgRange * 0.22).coerceAtLeast(1e-9)
+        val lows = levelWindow.map { it.low }
+        val highs = levelWindow.map { it.high }
+        fun clusteredLevel(values: List<Double>): Pair<Double?, Int> {
+            if (values.isEmpty()) return null to 0
+            val index = values.indices.maxByOrNull { i ->
+                values.count { abs(it - values[i]) <= levelTolerance }
+            } ?: return null to 0
+            val level = values[index]
+            return level to values.count { abs(it - level) <= levelTolerance }
+        }
+        val (support, supportTouches) = clusteredLevel(lows)
+        val (resistance, resistanceTouches) = clusteredLevel(highs)
+        val atSupport = support != null && supportTouches >= 2 &&
+            current.low <= support + levelTolerance && current.close >= support - levelTolerance
+        val atResistance = resistance != null && resistanceTouches >= 2 &&
+            current.high >= resistance - levelTolerance && current.close <= resistance + levelTolerance
+        val prevClosed = previous.lastOrNull()
+
+        // TST: touch a proven level and close away from it with rejection evidence.
+        val supportBounce = atSupport && current.bullish &&
+            current.close >= support!! + levelTolerance * 0.50 &&
             current.closeLocation >= 0.60 &&
             (current.lowerWick / current.range >= 0.20 || current.bodyRatio >= 0.45)
-        if (atRecentSupport) {
-            reasons += "Strong support detected from $supportTouchCount recent low tests"
-            reasons += "PUT blocked at support: wait for a confirmed support breakdown before bearish entry"
-        }
-        if (supportBounceConfirmed) {
+        val resistanceRejection = atResistance && current.bearish &&
+            current.close <= resistance!! - levelTolerance * 0.50 &&
+            current.closeLocation <= 0.40 &&
+            (current.upperWick / current.range >= 0.20 || current.bodyRatio >= 0.45)
+
+        // BOF / liquidity-sweep description: wick crosses the zone, but the candle
+        // closes back on the original side. A wick alone is never treated as a break.
+        val supportSweepReclaim = support != null && supportTouches >= 2 &&
+            current.low < support - levelTolerance * 0.15 &&
+            current.close > support + levelTolerance * 0.25 &&
+            current.bullish && current.closeLocation >= 0.62
+        val resistanceSweepReject = resistance != null && resistanceTouches >= 2 &&
+            current.high > resistance + levelTolerance * 0.15 &&
+            current.close < resistance - levelTolerance * 0.25 &&
+            current.bearish && current.closeLocation <= 0.38
+
+        // BPB: a prior CLOSED candle has broken the level; this candle retests
+        // it from the other side and closes back in the breakout direction.
+        val bullishRetest = resistance != null && resistanceTouches >= 2 &&
+            prevClosed != null && prevClosed.close > resistance + levelTolerance * 0.30 &&
+            current.low <= resistance + levelTolerance &&
+            current.close > resistance + levelTolerance * 0.25 && current.bullish
+        val bearishRetest = support != null && supportTouches >= 2 &&
+            prevClosed != null && prevClosed.close < support - levelTolerance * 0.30 &&
+            current.high >= support - levelTolerance &&
+            current.close < support - levelTolerance * 0.25 && current.bearish
+
+        val bullishLevelSetup = supportBounce || supportSweepReclaim || bullishRetest
+        val bearishLevelSetup = resistanceRejection || resistanceSweepReject || bearishRetest
+        val supportRiskZone = atSupport && !supportBounce && !supportSweepReclaim && !bearishRetest
+        val resistanceRiskZone = atResistance && !resistanceRejection && !resistanceSweepReject && !bullishRetest
+
+        if (support != null && supportTouches >= 2)
+            reasons += "Repeated support zone identified ($supportTouches tests)"
+        if (resistance != null && resistanceTouches >= 2)
+            reasons += "Repeated resistance zone identified ($resistanceTouches tests)"
+        if (supportBounce) reasons += "TST bullish bounce: closed bullish rejection from repeated support"
+        if (supportSweepReclaim) reasons += "BOF bullish failed breakdown: swept support then closed back above it"
+        if (resistanceRejection) reasons += "TST bearish rejection: closed bearish rejection from repeated resistance"
+        if (resistanceSweepReject) reasons += "BOF bearish failed breakout: swept resistance then closed back below it"
+        if (bullishRetest) reasons += "BPB bullish retest: former resistance held as support"
+        if (bearishRetest) reasons += "BPB bearish retest: former support held as resistance"
+        if (supportRiskZone) reasons += "PUT blocked: price is testing support without confirmed breakdown"
+        if (resistanceRiskZone) reasons += "CALL blocked: price is testing resistance without confirmed breakout"
+
+        if (bullishLevelSetup) {
             bull += 42.0
-            reasons += "Bullish support rejection confirmed: closed green candle reclaimed above repeated support"
-            candleType = "BULLISH SUPPORT BOUNCE"
+            candleType = when {
+                supportSweepReclaim -> "BULLISH FAILED BREAKDOWN"
+                bullishRetest -> "BULLISH BREAKOUT RETEST"
+                else -> "BULLISH SUPPORT BOUNCE"
+            }
+        }
+        if (bearishLevelSetup) {
+            bear += 42.0
+            candleType = when {
+                resistanceSweepReject -> "BEARISH FAILED BREAKOUT"
+                bearishRetest -> "BEARISH BREAKDOWN RETEST"
+                else -> "BEARISH RESISTANCE REJECTION"
+            }
         }
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
-            supportBounceConfirmed -> Direction.CALL
+            bullishLevelSetup -> Direction.CALL
+            bearishLevelSetup -> Direction.PUT
             momentumConflict -> Direction.WAIT
-            atRecentSupport -> Direction.WAIT
+            supportRiskZone || resistanceRiskZone -> Direction.WAIT
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
             strongBearMomentum && difference <= -20.0 -> Direction.PUT
             difference >= 30.0 && bull >= 38.0 -> Direction.CALL
@@ -150,7 +213,7 @@ class PriceActionEngine(
         }
         // Confidence is a rule-strength estimate, not a measured win probability.
         val confidence = when (direction) {
-            Direction.CALL -> (if (supportBounceConfirmed) 68 + (difference * 0.20).roundToInt() else 52 + (difference * 0.42).roundToInt()).coerceIn(50, 82)
+            Direction.CALL -> (if (bullishLevelSetup) 68 + (difference * 0.20).roundToInt() else 52 + (difference * 0.42).roundToInt()).coerceIn(50, 82)
             Direction.PUT -> (52 + abs(difference) * 0.42).roundToInt().coerceIn(50, 82)
             Direction.WAIT -> 0
         }
