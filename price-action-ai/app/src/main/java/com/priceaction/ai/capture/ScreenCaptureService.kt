@@ -106,9 +106,7 @@ class ScreenCaptureService : Service() {
                         .putInt("closedCandles", closedCount)
                         .putLong("lastFrameMinute", now).apply()
 
-                    if (lastDeviceMinute == -1L) {
-                        lastDeviceMinute = now
-                    } else if (now != lastDeviceMinute) {
+                    if (lastDeviceMinute == -1L || now != lastDeviceMinute) {
                         if (closedCount >= MIN_CLOSED_CANDLES) {
                             val prefsNow = getSharedPreferences("price_action", MODE_PRIVATE)
                             val top = prefsNow.getString("calibration_top", "")?.toDoubleOrNull()
