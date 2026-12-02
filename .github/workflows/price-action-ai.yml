@@ -1,5 +1,9 @@
 name: Full Ali-bot HUD + Price Action AI APK
 
+concurrency:
+  group: full-hud-price-action-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ "price-action-ai" ]
@@ -30,13 +34,7 @@ jobs:
           gradle-version: "9.3.1"
 
       - name: Generate debug keystore
-        run: |
-          keytool -genkeypair -v \\
-            -keystore debug.keystore \\
-            -alias androiddebugkey \\
-            -keyalg RSA -keysize 2048 -validity 10000 \\
-            -storepass android -keypass android \\
-            -dname "CN=Android Debug,O=Android,C=US"
+        run: keytool -genkeypair -v -keystore debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Run full app unit tests
         run: gradle :app:testDebugUnitTest --stacktrace
