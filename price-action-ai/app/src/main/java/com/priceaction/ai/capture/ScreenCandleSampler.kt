@@ -47,7 +47,8 @@ class ScreenCandleSampler(
             }
         }
 
-        // Keep narrow candles too: a one-column doji must not disappear just because its body is tiny.\n        val active = hits.indices.filter { hits[it] >= 1 }
+        // Keep narrow candles too: a one-column doji must not disappear just because its body is tiny.
+        val active = hits.indices.filter { hits[it] >= 1 }
         if (active.isEmpty()) return emptyList()
         val groups = mutableListOf<IntRange>()
         var start = active.first()
@@ -88,14 +89,15 @@ class ScreenCandleSampler(
 
             val greenBodyPixels = bodyRows.sumOf { it.second }
             val redBodyPixels = bodyRows.sumOf { it.third }
-            if (greenBodyPixels == redBodyPixels) return@mapNotNull null
+            // Equal red/green pixels are common on tiny Doji bodies; retain them as neutral.
+            val neutralBody = greenBodyPixels == redBodyPixels
             val bullish = greenBodyPixels > redBodyPixels
             val bodyTop = bodyRows.minOf { it.first }
             val bodyBottom = bodyRows.maxOf { it.first }
-            if (bodyBottom - bodyTop < 2) return@mapNotNull null
-
-            val openY = if (bullish) bodyBottom else bodyTop
-            val closeY = if (bullish) bodyTop else bodyBottom
+            // A one-pixel body is valid for Doji detection.
+            val middleBodyY = (bodyTop + bodyBottom) / 2
+            val openY = if (neutralBody) middleBodyY else if (bullish) bodyBottom else bodyTop
+            val closeY = if (neutralBody) middleBodyY else if (bullish) bodyTop else bodyBottom
             fun price(y: Int) = 2.0 - (y - top) / chartHeight
             val high = price(highY)
             val low = price(lowY)
