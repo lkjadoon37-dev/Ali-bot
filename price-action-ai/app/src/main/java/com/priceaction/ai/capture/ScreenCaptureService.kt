@@ -42,7 +42,7 @@ class ScreenCaptureService : Service() {
     private val engine = PriceActionEngine()
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastOcrAttemptMs = 0L
-    private var ocrInProgress = false
+    @Volatile private var ocrInProgress = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -108,7 +108,8 @@ class ScreenCaptureService : Service() {
                     if (!ocrInProgress && calibrationNow - lastOcrAttemptMs >= OCR_INTERVAL_MS) {
                         lastOcrAttemptMs = calibrationNow
                         ocrInProgress = true
-                        val imageForOcr = InputImage.fromBitmap(chart, 0)
+                        val ocrBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
+                        val imageForOcr = InputImage.fromBitmap(ocrBitmap, 0)
                         textRecognizer.process(imageForOcr)
                             .addOnSuccessListener { visionText ->
                                 val axisPoints = visionText.textBlocks
@@ -154,7 +155,10 @@ class ScreenCaptureService : Service() {
                                     .putString("calibration_status", "OCR ERROR: ${error.javaClass.simpleName}")
                                     .apply()
                             }
-                            .addOnCompleteListener { ocrInProgress = false }
+                            .addOnCompleteListener {
+                                ocrBitmap.recycle()
+                                ocrInProgress = false
+                            }
                     }
 
                     val now = System.currentTimeMillis() / 60000L
