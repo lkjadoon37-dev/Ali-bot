@@ -58,7 +58,7 @@ class ScreenCaptureService:Service(){
        val step=prefsNow.getString("calibration_step","0.005")?.toDoubleOrNull()?:0.005
        val calibration=if(top!=null&&bottom!=null) PriceScaleCalibration(top,bottom,step).takeIf{it.isValid} else null
        val rawClosed=candles[candles.lastIndex-1]
-       val rawHistory=candles.dropLast(2).takeLast(60)
+       val rawHistory=candles.dropLast(2).takeLast(79)
        val closed=if(calibration!=null) calibration.toRealPrice(rawClosed) else rawClosed
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null)
