@@ -39,4 +39,42 @@ class PriceActionEngineTest {
         val s = engine.analyze(c, emptyList())
         assertEquals(Direction.PUT, s.direction)
     }
+
+    @Test fun sustainedBullishSequenceCallsInsteadOfStaleBearishBias() {
+        val history = listOf(
+            Candle(1.1000, 1.1012, 1.0998, 1.1010),
+            Candle(1.1010, 1.1020, 1.1008, 1.1018),
+            Candle(1.1018, 1.1028, 1.1016, 1.1026),
+            Candle(1.1026, 1.1034, 1.1024, 1.1032)
+        )
+        val latestClosed = Candle(1.1032, 1.1040, 1.1030, 1.1038)
+        val s = engine.analyze(latestClosed, history)
+        assertEquals(Direction.CALL, s.direction)
+        assertTrue(s.reasons.any { it.contains("Confirmed bullish momentum") })
+    }
+
+    @Test fun sustainedBearishSequencePuts() {
+        val history = listOf(
+            Candle(1.1040, 1.1042, 1.1028, 1.1030),
+            Candle(1.1030, 1.1032, 1.1020, 1.1022),
+            Candle(1.1022, 1.1024, 1.1012, 1.1014),
+            Candle(1.1014, 1.1016, 1.1006, 1.1008)
+        )
+        val latestClosed = Candle(1.1008, 1.1010, 1.1000, 1.1002)
+        val s = engine.analyze(latestClosed, history)
+        assertEquals(Direction.PUT, s.direction)
+        assertTrue(s.reasons.any { it.contains("Confirmed bearish momentum") })
+    }
+
+    @Test fun latestOpposingCandleBlocksPrematureReversalSignal() {
+        val history = listOf(
+            Candle(1.1000, 1.1012, 1.0998, 1.1010),
+            Candle(1.1010, 1.1020, 1.1008, 1.1018),
+            Candle(1.1018, 1.1028, 1.1016, 1.1026),
+            Candle(1.1026, 1.1034, 1.1024, 1.1032)
+        )
+        val latestClosed = Candle(1.1032, 1.1033, 1.1022, 1.1024)
+        val s = engine.analyze(latestClosed, history)
+        assertEquals(Direction.WAIT, s.direction)
+    }
 }
