@@ -118,10 +118,10 @@ class ScreenCaptureService : Service() {
                                         val bounds = line.boundingBox ?: return@mapNotNull null
                                         val centerX = bounds.exactCenterX()
                                         val centerY = bounds.exactCenterY().toDouble()
-                                        if (centerX < chart.width * AXIS_LEFT_FRACTION ||
-                                            centerX > chart.width * AXIS_RIGHT_FRACTION ||
-                                            centerY < chart.height * CHART_TOP_FRACTION ||
-                                            centerY > chart.height * CHART_BOTTOM_FRACTION
+                                        if (centerX < ocrBitmap.width * AXIS_LEFT_FRACTION ||
+                                            centerX > ocrBitmap.width * AXIS_RIGHT_FRACTION ||
+                                            centerY < ocrBitmap.height * CHART_TOP_FRACTION ||
+                                            centerY > ocrBitmap.height * CHART_BOTTOM_FRACTION
                                         ) return@mapNotNull null
                                         val match = PRICE_LABEL_REGEX.find(line.text.replace(",", ".")) ?: return@mapNotNull null
                                         val price = match.value.toDoubleOrNull() ?: return@mapNotNull null
@@ -132,8 +132,8 @@ class ScreenCaptureService : Service() {
                                     ?.toDoubleOrNull() ?: 0.005
                                 val fitted = PriceScaleCalibration.fromAxisLabels(
                                     axisPoints,
-                                    chart.height * CHART_TOP_FRACTION,
-                                    chart.height * CHART_BOTTOM_FRACTION,
+                                    ocrBitmap.height * CHART_TOP_FRACTION,
+                                    ocrBitmap.height * CHART_BOTTOM_FRACTION,
                                     roundStep
                                 )
                                 if (fitted != null) {
@@ -313,6 +313,7 @@ class ScreenCaptureService : Service() {
         getSharedPreferences("price_action", MODE_PRIVATE).edit()
             .putBoolean("screenConnected", false).apply()
         stopCapture()
+        textRecognizer.close()
         super.onDestroy()
     }
 
@@ -346,6 +347,6 @@ class ScreenCaptureService : Service() {
         private const val AXIS_RIGHT_FRACTION = 0.995f
         private const val CHART_TOP_FRACTION = 0.14f
         private const val CHART_BOTTOM_FRACTION = 0.78f
-        private val PRICE_LABEL_REGEX = Regex("(?<!\\\\d)\\\\d{1,3}\\\\.\\\\d{3,8}(?!\\\\d)")
+        private val PRICE_LABEL_REGEX = Regex("(?<!\\d)\\d{1,3}\\.\\d{3,8}(?!\\d)")
     }
 }
