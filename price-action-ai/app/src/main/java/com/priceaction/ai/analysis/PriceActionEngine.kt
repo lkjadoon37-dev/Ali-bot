@@ -50,6 +50,7 @@ class PriceActionEngine(
             reasons+="${p.name}: ${p.note}"
             if(p.weight>=18.0||candleType=="MIXED")candleType=p.name
         }
+        val hasUnconfirmedReversal=patterns.any{it.name in reversalPatterns}
         patterns.filter{it.name in reversalPatterns}.forEach{reasons+="${it.name} detected; waiting for the NEXT fully closed candle to confirm reversal"}
         val patternCandle=previous.lastOrNull()
         if(patternCandle!=null&&previous.size>=2){
@@ -142,6 +143,7 @@ class PriceActionEngine(
             conflictingLevelSetups -> Direction.WAIT
             bullishLevelSetup -> Direction.CALL
             bearishLevelSetup -> Direction.PUT
+            hasUnconfirmedReversal -> Direction.WAIT
             momentumConflict -> Direction.WAIT
             supportRiskZone || resistanceRiskZone -> Direction.WAIT
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
