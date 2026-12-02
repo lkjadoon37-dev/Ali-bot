@@ -19,74 +19,7 @@ data class BuyerSellerPowerAssessment(
 object PriceActionAnalyzer {
 
     fun detectPattern(candles: List<Candle>): CandlestickPattern {
-        if (candles.isEmpty()) return CandlestickPattern.NEUTRAL
-
-        val cur = candles.last()
-        val prev = candles.getOrNull(candles.lastIndex - 1)
-
-        if (
-            cur.bodyRatio <= 0.14 &&
-            cur.lowerWickRatio < 0.55 &&
-            cur.upperWickRatio < 0.55
-        ) {
-            return CandlestickPattern.DOJI_INDECISION
-        }
-
-        if (
-            prev != null &&
-            !prev.isBullish &&
-            cur.isBullish &&
-            cur.open <= prev.close + prev.bodySize * 0.15 &&
-            cur.close >= prev.open &&
-            cur.bodySize > prev.bodySize * 1.05
-        ) {
-            return CandlestickPattern.BULLISH_ENGULFING
-        }
-
-        if (
-            prev != null &&
-            prev.isBullish &&
-            !cur.isBullish &&
-            cur.open >= prev.close - prev.bodySize * 0.15 &&
-            cur.close <= prev.open &&
-            cur.bodySize > prev.bodySize * 1.05
-        ) {
-            return CandlestickPattern.BEARISH_ENGULFING
-        }
-
-        if (
-            cur.lowerWickRatio >= 0.35 &&
-            cur.upperWickRatio <= 0.35 &&
-            cur.lowerWick >= cur.bodySize * 1.15
-        ) {
-            return CandlestickPattern.HAMMER
-        }
-
-        if (
-            cur.upperWickRatio >= 0.35 &&
-            cur.lowerWickRatio <= 0.35 &&
-            cur.upperWick >= cur.bodySize * 1.15
-        ) {
-            return CandlestickPattern.SHOOTING_STAR
-        }
-
-        if (
-            cur.isBullish &&
-            cur.bodyRatio >= 0.60 &&
-            cur.upperWickRatio <= 0.20
-        ) {
-            return CandlestickPattern.BULLISH_MOMENTUM
-        }
-
-        if (
-            !cur.isBullish &&
-            cur.bodyRatio >= 0.60 &&
-            cur.lowerWickRatio <= 0.20
-        ) {
-            return CandlestickPattern.BEARISH_MOMENTUM
-        }
-
-        return CandlestickPattern.NEUTRAL
+        return CandlestickPatternEngine.detect(candles)
     }
 
     fun analyzeWickRejection(
