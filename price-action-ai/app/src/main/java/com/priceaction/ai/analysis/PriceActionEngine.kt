@@ -51,7 +51,7 @@ class PriceActionEngine(
             if(p.weight>=18.0||candleType=="MIXED")candleType=p.name
         }
         val hasUnconfirmedReversal=patterns.any{it.name in reversalPatterns}
-        patterns.filter{it.name in reversalPatterns}.forEach{reasons+="${it.name} detected; waiting for the NEXT fully closed candle to confirm reversal"}
+        patterns.filter{it.name in reversalPatterns}.forEach{reasons+="${it.name}: detected; waiting for the NEXT fully closed candle to confirm reversal"}
         val patternCandle=previous.lastOrNull()
         if(patternCandle!=null&&previous.size>=2){
             val found=detectPatterns(patternCandle,previous.dropLast(1),trendUp,trendDown)
