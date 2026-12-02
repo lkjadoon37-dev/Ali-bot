@@ -121,4 +121,28 @@ class PriceActionEngineTest {
         assertEquals(Direction.WAIT,signal.direction)
         assertTrue(signal.reasons.any{it.contains("NEXT fully closed candle")})
     }
+
+    @Test fun repeatedSwingHighsProduceStrongResistance() {
+        val candles=mutableListOf<Candle>()
+        repeat(28){i->candles+=if(i==4||i==10||i==16||i==22) Candle(1.1011,1.1020,1.1008,1.1009) else Candle(1.1010,1.1012,1.1000,1.1005)}
+        candles+=Candle(1.1015,1.1020,1.1000,1.1003)
+        val levels=PriceLevelAnalyzer().analyze(candles)
+        assertTrue(levels.resistancePrice!=null)
+        assertTrue(levels.resistanceTouches>=3)
+        assertTrue(levels.resistanceStrength>=55)
+        assertTrue(levels.resistanceRejection)
+        assertTrue(levels.resistanceNear)
+    }
+
+    @Test fun hammerNeedsFollowingClosedCandleConfirmation() {
+        val history=listOf(
+            Candle(1.1030,1.1032,1.1020,1.1022),
+            Candle(1.1022,1.1024,1.1010,1.1012),
+            Candle(1.1012,1.1014,1.1000,1.1002),
+            Candle(1.1005,1.1008,1.0990,1.1006)
+        )
+        val confirmation=Candle(1.1006,1.1012,1.1005,1.1011)
+        val signal=engine.analyze(confirmation,history)
+        assertTrue(signal.reasons.any{it.contains("Bullish reversal pattern confirmed")})
+    }
 }
