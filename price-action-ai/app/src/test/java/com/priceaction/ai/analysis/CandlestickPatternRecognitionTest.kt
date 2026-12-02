@@ -27,18 +27,18 @@ class CandlestickPatternRecognitionTest {
         assertTrue(signal.reasons.any { it.startsWith("SHOOTING STAR:") })
     }
 
-    @Test fun bullishEngulfingIsRecognized() {
+    @Test fun bullishEngulfingWaitsForNextClosedCandleConfirmation() {
         val previous = Candle(10.8, 10.9, 10.0, 10.1)
         val signal = engine.analyze(Candle(10.0, 11.0, 9.95, 10.95), listOf(previous))
         assertTrue(signal.reasons.any { it.startsWith("BULLISH ENGULFING:") })
-        assertEquals(Direction.CALL, signal.direction)
+        assertEquals(Direction.WAIT, signal.direction)
     }
 
-    @Test fun bearishEngulfingIsRecognized() {
+    @Test fun bearishEngulfingWaitsForNextClosedCandleConfirmation() {
         val previous = Candle(10.1, 10.9, 10.0, 10.8)
         val signal = engine.analyze(Candle(10.95, 11.0, 9.95, 10.0), listOf(previous))
         assertTrue(signal.reasons.any { it.startsWith("BEARISH ENGULFING:") })
-        assertEquals(Direction.PUT, signal.direction)
+        assertEquals(Direction.WAIT, signal.direction)
     }
 
     @Test fun insideBarDoesNotForceDirection() {
