@@ -208,7 +208,7 @@ class PriceActionEngine(
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
             strongBearMomentum && difference <= -20.0 -> Direction.PUT
             difference >= 30.0 && bull >= 38.0 -> Direction.CALL
-            difference <= -30.0 && bear >= 38.0 && !atRecentSupport -> Direction.PUT
+            difference <= -30.0 && bear >= 38.0 && !supportRiskZone -> Direction.PUT
             else -> Direction.WAIT
         }
         // Confidence is a rule-strength estimate, not a measured win probability.
