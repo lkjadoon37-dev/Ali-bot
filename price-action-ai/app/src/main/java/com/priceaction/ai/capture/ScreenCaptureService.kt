@@ -50,6 +50,7 @@ class ScreenCaptureService:Service(){
     val chart=Bitmap.createBitmap(bitmap,0,0,image.width,image.height)
     try{
      val candles=sampler.sample(chart);val now=System.currentTimeMillis()/60000L;val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
+     prefs.edit().putString("scannerDiagnostics",sampler.diagnostics).putInt("detectedCandles",candles.size).putLong("lastFrameMinute",now).apply()
      if(lastDeviceMinute==-1L)lastDeviceMinute=now else if(now!=lastDeviceMinute){
       if(candles.size>=2){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
        val top=prefsNow.getString("calibration_top","")?.toDoubleOrNull()
@@ -68,7 +69,7 @@ class ScreenCaptureService:Service(){
      }
      prefs.edit().putBoolean("screenConnected",true).putInt("detectedCandles",candles.size).putLong("lastFrameMinute",now).apply()
     }finally{chart.recycle()}
-   }catch(_:Throwable){getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).apply()}
+   }catch(e:Throwable){getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).putString("scannerDiagnostics","Capture error: ${e.javaClass.simpleName}: ${e.message?: "unknown"}").apply()}
    finally{bitmap?.recycle();image.close()}
   },handler)
  }
