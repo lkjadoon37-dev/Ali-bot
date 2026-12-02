@@ -108,14 +108,6 @@ object CandlestickPatternEngine {
                 return CandlestickPattern.TWEEZER_TOP
         }
 
-        // Wick rejection patterns are checked before doji so a pin bar is not hidden by its small body.
-        if (body <= range * 0.32 && lower >= body * 1.8 && upper <= range * 0.18) {
-            return if (downTrend) CandlestickPattern.HAMMER else if (upTrend) CandlestickPattern.HANGING_MAN else CandlestickPattern.HAMMER
-        }
-        if (body <= range * 0.32 && upper >= body * 1.8 && lower <= range * 0.18) {
-            return if (upTrend) CandlestickPattern.SHOOTING_STAR else if (downTrend) CandlestickPattern.INVERTED_HAMMER else CandlestickPattern.SHOOTING_STAR
-        }
-
         if (bodyRatioSafe(body, range) <= 0.14) {
             return when {
                 lower >= range * 0.60 && upper <= range * 0.12 -> CandlestickPattern.DRAGONFLY_DOJI
@@ -123,6 +115,14 @@ object CandlestickPatternEngine {
                 upper >= range * 0.30 && lower >= range * 0.30 -> CandlestickPattern.LONG_LEGGED_DOJI
                 else -> CandlestickPattern.DOJI_INDECISION
             }
+        }
+
+        // Wick rejection patterns follow doji subtypes; a very small dragonfly body is not a hammer.
+        if (body <= range * 0.32 && lower >= body * 1.8 && upper <= range * 0.18) {
+            return if (downTrend) CandlestickPattern.HAMMER else if (upTrend) CandlestickPattern.HANGING_MAN else CandlestickPattern.HAMMER
+        }
+        if (body <= range * 0.32 && upper >= body * 1.8 && lower <= range * 0.18) {
+            return if (upTrend) CandlestickPattern.SHOOTING_STAR else if (downTrend) CandlestickPattern.INVERTED_HAMMER else CandlestickPattern.SHOOTING_STAR
         }
 
         if (bodyRatioSafe(body, range) >= 0.78 && upper <= range * 0.12 && lower <= range * 0.12)
