@@ -63,7 +63,7 @@ class ScreenCaptureService:Service(){
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null)
        prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putString("supportLevel",s.supportLevel?.toString()?: "").putString("resistanceLevel",s.resistanceLevel?.toString()?: "").putInt("supportStrength",s.supportStrength).putInt("resistanceStrength",s.resistanceStrength).putInt("supportTouches",s.supportTouches).putInt("resistanceTouches",s.resistanceTouches).putString("levelWarning",s.levelWarning).putLong("lastSignalMinute",now).apply()
-       updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType)
+       updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType+"  •  "+s.levelWarning)
       }else {prefs.edit().putString("direction","WAIT").putString("reasons","Not enough candles at minute boundary").putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  NOT ENOUGH CANDLES")}
       lastDeviceMinute=now
      }
