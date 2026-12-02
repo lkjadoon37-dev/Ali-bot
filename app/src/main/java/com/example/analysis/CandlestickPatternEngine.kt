@@ -2,7 +2,6 @@ package com.example.analysis
 
 import com.example.model.Candle
 import com.example.model.CandlestickPattern
-import com.example.model.TrendDirection
 import kotlin.math.abs
 
 /**
@@ -16,7 +15,6 @@ object CandlestickPatternEngine {
         val c = candles.last()
         val p = candles.getOrNull(candles.lastIndex - 1)
         val p2 = candles.getOrNull(candles.lastIndex - 2)
-        val p3 = candles.getOrNull(candles.lastIndex - 3)
         val history = candles.dropLast(1).takeLast(5)
         val upTrend = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close > a.close } >= 2
         val downTrend = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close < a.close } >= 2
@@ -24,8 +22,6 @@ object CandlestickPatternEngine {
         val body = c.bodySize
         val upper = c.upperWick
         val lower = c.lowerWick
-        val bodyTop = maxOf(c.open, c.close)
-        val bodyBottom = minOf(c.open, c.close)
 
         // Three-candle reversal patterns have priority over single-candle labels.
         if (p2 != null && p != null && downTrend &&
@@ -60,13 +56,11 @@ object CandlestickPatternEngine {
             val b = candles[candles.lastIndex - 3]
             val d = candles[candles.lastIndex - 2]
             val e = candles[candles.lastIndex - 1]
-            if (a.isBullish && a.bodyRatio >= 0.55 && e.isBullish && e.close > a.close &&
-                listOf(b, d, e).take(2).all { it.low >= a.low && it.high <= a.high } &&
-                !b.isBullish && !d.isBullish
+            if (a.isBullish && a.bodyRatio >= 0.55 && c.isBullish && c.close > a.close &&
+                listOf(b, d, e).all { it.low >= a.low && it.high <= a.high && !it.isBullish }
             ) return CandlestickPattern.RISING_THREE_METHODS
-            if (!a.isBullish && a.bodyRatio >= 0.55 && !e.isBullish && e.close < a.close &&
-                listOf(b, d, e).take(2).all { it.low >= a.low && it.high <= a.high } &&
-                b.isBullish && d.isBullish
+            if (!a.isBullish && a.bodyRatio >= 0.55 && !c.isBullish && c.close < a.close &&
+                listOf(b, d, e).all { it.low >= a.low && it.high <= a.high && it.isBullish }
             ) return CandlestickPattern.FALLING_THREE_METHODS
         }
 
