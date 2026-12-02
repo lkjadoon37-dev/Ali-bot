@@ -37,7 +37,7 @@ class MainActivity:ComponentActivity(){
     launcher.launch(m.createScreenCaptureIntent())
    }
   }})
-  root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));status.text="Scanner stopped"}})
+  root.addView(Button(this).apply{text="STOP SCAN";setOnClickListener{stopService(Intent(this@MainActivity,ScreenCaptureService::class.java));getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).putString("direction","WAIT").apply();status.text="Scanner stopped"}})
   root.addView(TextView(this).apply{text="\nROUND NUMBER CALIBRATION";textSize=16f})
   val topInput=EditText(this).apply{hint="Chart top price (visible top scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
   val bottomInput=EditText(this).apply{hint="Chart bottom price (visible bottom scale)";inputType=InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL}
