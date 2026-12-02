@@ -50,6 +50,28 @@ class PriceActionEngine(
             if (p.weight >= 18.0 || candleType == "MIXED") candleType = p.name
         }
 
+        // Recent closed-candle sequence is stronger context than an isolated old pattern.
+        // CALL/PUT momentum is only confirmed when the latest candle agrees with the sequence.
+        val sequence = (previous + current).takeLast(5)
+        val greenCount = sequence.count { it.bullish }
+        val redCount = sequence.count { it.bearish }
+        val risingCloses = sequence.zipWithNext().count { (a, b) -> b.close > a.close }
+        val fallingCloses = sequence.zipWithNext().count { (a, b) -> b.close < a.close }
+        val strongBullMomentum = sequence.size >= 5 && greenCount >= 4 && risingCloses >= 2 && current.bullish
+        val strongBearMomentum = sequence.size >= 5 && redCount >= 4 && fallingCloses >= 2 && current.bearish
+        if (strongBullMomentum) {
+            bull += 38.0
+            reasons += "Confirmed bullish momentum: at least 4 of the last 5 closed candles are green"
+            candleType = if (candleType == "MIXED") "BULLISH MOMENTUM" else candleType
+        }
+        if (strongBearMomentum) {
+            bear += 38.0
+            reasons += "Confirmed bearish momentum: at least 4 of the last 5 closed candles are red"
+            candleType = if (candleType == "MIXED") "BEARISH MOMENTUM" else candleType
+        }
+        val momentumConflict = (greenCount >= 4 && current.bearish) || (redCount >= 4 && current.bullish)
+        if (momentumConflict) reasons += "Momentum conflict: latest closed candle opposes the dominant sequence; wait for confirmation"
+
         val prev = previous.lastOrNull()
         if (prev != null) {
             val avgRange = history.map { it.range }.average().takeIf { it > 0.0 } ?: prev.range
@@ -86,6 +108,9 @@ class PriceActionEngine(
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
+            momentumConflict -> Direction.WAIT
+            strongBullMomentum && difference >= 20.0 -> Direction.CALL
+            strongBearMomentum && difference <= -20.0 -> Direction.PUT
             difference >= 30.0 && bull >= 38.0 -> Direction.CALL
             difference <= -30.0 && bear >= 38.0 -> Direction.PUT
             else -> Direction.WAIT
