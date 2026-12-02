@@ -36,8 +36,8 @@ class PriceLevelAnalyzer {
         val support=zones(lows).filter{it.price<=current.close+tolerance}.maxByOrNull{it.price}
         val resistance=zones(highs).filter{it.price>=current.close-tolerance}.minByOrNull{it.price}
         val nearDistance=avgRange*0.85
-        val sNear=support!=null&&current.close>=support.price-tolerance&&current.close-support.price<=nearDistance
-        val rNear=resistance!=null&&current.close<=resistance.price+tolerance&&resistance.price-current.close<=nearDistance
+        val sNear=support!=null&&((current.close>=support.price-tolerance&&current.close-support.price<=nearDistance)||(current.low<=support.upper+tolerance*0.20&&current.close>=support.lower-tolerance))
+        val rNear=resistance!=null&&((current.close<=resistance.price+tolerance&&resistance.price-current.close<=nearDistance)||(current.high>=resistance.lower-tolerance*0.20&&current.close<=resistance.upper+tolerance))
         val sReject=support!=null&&support.touches>=3&&support.rejections>=2&&support.strength>=55&&current.low<=support.upper+tolerance*0.20&&current.close>support.price+tolerance*0.12&&current.bullish&&current.closeLocation>=0.62&&current.lowerWick>=current.body*0.25
         val rReject=resistance!=null&&resistance.touches>=3&&resistance.rejections>=2&&resistance.strength>=55&&current.high>=resistance.lower-tolerance*0.20&&current.close<resistance.price-tolerance*0.12&&current.bearish&&current.closeLocation<=0.38&&current.upperWick>=current.body*0.25
         val prev=candles.getOrNull(candles.lastIndex-1)
