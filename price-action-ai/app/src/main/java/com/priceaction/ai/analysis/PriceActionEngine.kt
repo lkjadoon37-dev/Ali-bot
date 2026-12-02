@@ -191,19 +191,21 @@ class PriceActionEngine(
         val bullishReversalConfirmed = bullishEngulfing ||
             (prev != null && current.bullish && current.close > prev.high)
 
+        // Record every applicable safety reason, even when another guard also forces WAIT.
+        if (rawDirection == Direction.PUT && bullishTrend && !bearishReversalConfirmed) {
+            reasons += "PUT blocked: bullish trend has no confirmed bearish reversal"
+        }
+        if (rawDirection == Direction.CALL && bearishTrend && !bullishReversalConfirmed) {
+            reasons += "CALL blocked: bearish trend has no confirmed bullish reversal"
+        }
+
         val direction = when {
             pattern.blockDirection -> {
                 reasons += "Signal blocked: candle pattern needs a later closed-candle confirmation"
                 Direction.WAIT
             }
-            rawDirection == Direction.PUT && bullishTrend && !bearishReversalConfirmed -> {
-                reasons += "PUT blocked: bullish trend has no confirmed bearish reversal"
-                Direction.WAIT
-            }
-            rawDirection == Direction.CALL && bearishTrend && !bullishReversalConfirmed -> {
-                reasons += "CALL blocked: bearish trend has no confirmed bullish reversal"
-                Direction.WAIT
-            }
+            rawDirection == Direction.PUT && bullishTrend && !bearishReversalConfirmed -> Direction.WAIT
+            rawDirection == Direction.CALL && bearishTrend && !bullishReversalConfirmed -> Direction.WAIT
             else -> rawDirection
         }
 
