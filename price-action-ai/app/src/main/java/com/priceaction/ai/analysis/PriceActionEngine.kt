@@ -72,7 +72,7 @@ class PriceActionEngine(
         }
 
         // Recent closed-candle sequence is stronger context than an isolated old pattern.
-        // CALL/PUT momentum is only confirmed when the latest candle agrees with the sequence.
+        // Momentum is one weighted factor only; mixed colours in the latest candles do not force WAIT.
         val sequence = (previous + current).takeLast(5)
         val greenCount = sequence.count { it.bullish }
         val redCount = sequence.count { it.bearish }
@@ -152,7 +152,6 @@ class PriceActionEngine(
             bullishLevelSetup -> Direction.CALL
             bearishLevelSetup -> Direction.PUT
             hasUnconfirmedReversal -> Direction.WAIT
-            momentumConflict -> Direction.WAIT
             supportRiskZone || resistanceRiskZone -> Direction.WAIT
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
             strongBearMomentum && difference <= -20.0 -> Direction.PUT
