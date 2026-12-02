@@ -108,7 +108,7 @@ object CandlestickPatternEngine {
                 return CandlestickPattern.TWEEZER_TOP
         }
 
-        if (bodyRatioSafe(body, range) <= 0.14) {
+        if (bodyRatioSafe(body, range) <= 0.10) {
             return when {
                 lower >= range * 0.60 && upper <= range * 0.12 -> CandlestickPattern.DRAGONFLY_DOJI
                 upper >= range * 0.60 && lower <= range * 0.12 -> CandlestickPattern.GRAVESTONE_DOJI
