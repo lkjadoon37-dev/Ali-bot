@@ -58,3 +58,5 @@ class MainActivity:ComponentActivity(){
  private val poll=object:Runnable{override fun run(){val p=getSharedPreferences("price_action",MODE_PRIVATE);if(p.getBoolean("screenConnected",false)){val d=p.getString("direction","WAIT")?:"WAIT";signal.text=d+if(d=="WAIT")"" else "  "+p.getInt("confidence",0)+"%";status.text="Scanner connected • candles detected: "+p.getInt("detectedCandles",0);details.text="Candle: "+p.getString("candleType","WAITING")+"\nDetected candles: "+p.getInt("detectedCandles",0)+"\nScanner diagnostics: "+p.getString("scannerDiagnostics","Waiting for first frame")+"\nEstimated buying pressure: "+p.getInt("buy",0)+"%\nEstimated selling pressure: "+p.getInt("sell",0)+"%\nRound-number event: "+p.getString("roundNumberEvent","NOT CALIBRATED")+"\nReasons: "+p.getString("reasons","Waiting for minute boundary")};handler.postDelayed(this,500L)}}
  override fun onDestroy(){handler.removeCallbacks(poll);super.onDestroy()}
 }
+
+// Scanner diagnostics are displayed from the live screen sampler for field testing.
