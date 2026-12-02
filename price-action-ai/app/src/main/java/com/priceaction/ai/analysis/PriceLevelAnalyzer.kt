@@ -8,7 +8,7 @@ class PriceLevelAnalyzer {
     private data class Pivot(val index:Int,val price:Double,val rejected:Boolean)
     private data class Zone(val price:Double,val touches:Int,val rejections:Int,val strength:Int,val lower:Double,val upper:Double)
     fun analyze(input:List<Candle>):PriceLevelSnapshot {
-        val candles=input.takeLast(80)
+        val candles=input.takeLast(120)
         if(candles.size<8)return PriceLevelSnapshot()
         val current=candles.last()
         val avgRange=candles.takeLast(20).map{it.range}.average().coerceAtLeast(1e-9)
