@@ -112,6 +112,7 @@ class PriceActionEngineTest {
         candles+=Candle(1.1005,1.1020,1.1000,1.1017)
         val levels=PriceLevelAnalyzer().analyze(candles)
         assertTrue(levels.supportPrice!=null);assertTrue(levels.supportTouches>=3);assertTrue(levels.supportStrength>=55);assertTrue(levels.supportRejection)
+        assertTrue(levels.supportNear)
     }
     @Test fun unconfirmedBearishEngulfingWaitsForNextClosedCandle() {
         val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
