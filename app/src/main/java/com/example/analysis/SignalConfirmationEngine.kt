@@ -206,27 +206,19 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
-        val patternScoreBull = when (pattern) {
-            CandlestickPattern.HAMMER,
-            CandlestickPattern.BULLISH_ENGULFING -> 12
-
-            CandlestickPattern.BULLISH_MOMENTUM -> 10
-
-            CandlestickPattern.NEUTRAL ->
-                if (lastCandle.isBullish) 5 else 0
-
+        val patternScoreBull = when {
+            pattern.bias == TrendDirection.BULLISH &&
+                pattern != CandlestickPattern.BULLISH_MOMENTUM -> 12
+            pattern == CandlestickPattern.BULLISH_MOMENTUM -> 10
+            pattern == CandlestickPattern.NEUTRAL && lastCandle.isBullish -> 5
             else -> 0
         }
 
-        val patternScoreBear = when (pattern) {
-            CandlestickPattern.SHOOTING_STAR,
-            CandlestickPattern.BEARISH_ENGULFING -> 12
-
-            CandlestickPattern.BEARISH_MOMENTUM -> 10
-
-            CandlestickPattern.NEUTRAL ->
-                if (!lastCandle.isBullish) 5 else 0
-
+        val patternScoreBear = when {
+            pattern.bias == TrendDirection.BEARISH &&
+                pattern != CandlestickPattern.BEARISH_MOMENTUM -> 12
+            pattern == CandlestickPattern.BEARISH_MOMENTUM -> 10
+            pattern == CandlestickPattern.NEUTRAL && !lastCandle.isBullish -> 5
             else -> 0
         }
 
