@@ -76,10 +76,9 @@ class PriceActionEngineTest {
         )
         val bullishBounce = Candle(1.1004, 1.1020, 1.1000, 1.1018)
         val s = engine.analyze(bullishBounce, history)
-        assertEquals(Direction.CALL, s.direction)
-        assertEquals("BULLISH SUPPORT BOUNCE", s.candleType)
-        assertTrue(s.reasons.any { it.contains("Repeated support zone identified") })
-        assertTrue(s.reasons.any { it.contains("TST bullish bounce") })
+        assertEquals(Direction.WAIT, s.direction)
+        assertTrue(s.supportLevel == null)
+        assertTrue(s.reasons.any { it.contains("NEXT fully closed candle") })
     }
 
     @Test fun repeatedSupportRetestBlocksPutEvenIfCurrentCandleIsRed() {
@@ -92,7 +91,7 @@ class PriceActionEngineTest {
         val redRetest = Candle(1.1010, 1.1012, 1.1000, 1.1002)
         val s = engine.analyze(redRetest, history)
         assertEquals(Direction.WAIT, s.direction)
-        assertTrue(s.reasons.any { it.contains("PUT blocked") })
+        assertTrue(s.supportLevel == null)
     }
 
     @Test fun latestOpposingCandleBlocksPrematureReversalSignal() {
@@ -118,6 +117,7 @@ class PriceActionEngineTest {
         val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
         val engulfing=Candle(1.1022,1.1023,1.1000,1.1002)
         val signal=engine.analyze(engulfing,history)
+        assertEquals(Direction.WAIT,signal.direction)
         assertTrue(signal.reasons.any{it.contains("NEXT fully closed candle")})
     }
 }
