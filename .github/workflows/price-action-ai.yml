@@ -34,3 +34,5 @@ jobs:
           name: price-action-ai-debug-apk
           path: price-action-ai/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+# Rebuild after the closed-candle counting and signal decision updates.
