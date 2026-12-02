@@ -73,7 +73,8 @@ class ScreenCandleSampler(
             val xStart = left + columns.first()
             val xEnd = left + columns.last()
             val bodyRows = mutableListOf<Triple<Int, Int, Int>>()
-            val rowThreshold = max(1, (columns.size * 0.30).toInt())
+            // Require a horizontal body-width cluster so isolated wick pixels are not mistaken for body.
+            val rowThreshold = max(2, (columns.size * 0.30).toInt())
             for (y in highY..lowY step 2) {
                 var greenCount = 0
                 var redCount = 0
