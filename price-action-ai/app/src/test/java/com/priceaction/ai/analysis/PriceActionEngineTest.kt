@@ -27,14 +27,16 @@ class PriceActionEngineTest {
         assertEquals(Direction.WAIT,s.direction)
     }
 
-    @Test fun lowerWickRejectionCalls() {
+    @Test fun lowerWickRejectionWithoutTrendContextWaitsForConfirmation() {
         val s=engine.analyze(Candle(1.1010,1.1020,1.0950,1.1015),emptyList())
-        assertEquals(Direction.CALL,s.direction)
+        assertEquals(Direction.WAIT,s.direction)
+        assertTrue(s.reasons.any { it.contains("CONTEXT UNCLEAR") || it.contains("not a trade signal") })
     }
 
-    @Test fun upperWickRejectionPuts() {
+    @Test fun upperWickRejectionWithoutTrendContextWaitsForConfirmation() {
         val s=engine.analyze(Candle(1.0990,1.1050,1.0980,1.0985),emptyList())
-        assertEquals(Direction.PUT,s.direction)
+        assertEquals(Direction.WAIT,s.direction)
+        assertTrue(s.reasons.any { it.contains("CONTEXT UNCLEAR") || it.contains("not a trade signal") })
     }
 
     @Test fun bullishTrendBlocksUnconfirmedPut() {
