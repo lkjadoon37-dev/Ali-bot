@@ -43,7 +43,17 @@ class PriceActionEngine(
         val history = previous.takeLast(5)
         val trendUp = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close > a.close } >= 2
         val trendDown = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close < a.close } >= 2
+        // A bearish setup is invalidated by the very next CLOSED bullish candle
+        // when it recovers at least 40% of the preceding bearish body.
+        val immediatePrevious = previous.lastOrNull()
+        val bullishRecoveryInvalidatesBearish = immediatePrevious != null &&
+            immediatePrevious.bearish && current.bullish &&
+            ((current.close - immediatePrevious.close) / immediatePrevious.body.coerceAtLeast(1e-9)) >= 0.40
         val patterns = detectPatterns(current, previous, trendUp, trendDown)
+            .filterNot { bullishRecoveryInvalidatesBearish && it.side < 0 && it.name.contains("ENGULFING") }
+        if (bullishRecoveryInvalidatesBearish) {
+            reasons += "Bearish setup cancelled: next closed green candle recovered at least 40% of prior red body"
+        }
         patterns.forEach { p ->
             if (p.side > 0) bull += p.weight else if (p.side < 0) bear += p.weight
             reasons += "${p.name}: ${p.note}"
@@ -104,15 +114,35 @@ class PriceActionEngine(
             }
         }
 
+        // Detect a horizontal support cluster from repeated recent lows. This works
+        // in calibrated prices and in the sampler's consistently scaled chart coordinates.
+        val supportWindow = (previous + current).takeLast(9)
+        val avgRange = supportWindow.map { it.range }.average().takeIf { it > 0.0 } ?: current.range
+        val supportTolerance = (avgRange * 0.18).coerceAtLeast(1e-9)
+        val candidateLows = supportWindow.dropLast(1).map { it.low }
+        val supportLevels = candidateLows.map { level ->
+            candidateLows.filter { abs(it - level) <= supportTolerance }.size
+        }
+        val supportTouchCount = supportLevels.maxOrNull() ?: 0
+        val supportLevel = candidateLows.indices.maxByOrNull { i ->
+            candidateLows.count { abs(it - candidateLows[i]) <= supportTolerance }
+        }?.let { candidateLows[it] }
+        val atRecentSupport = supportLevel != null && supportTouchCount >= 2 &&
+            current.low <= supportLevel + supportTolerance &&
+            current.close >= supportLevel - supportTolerance &&
+            current.close - supportLevel <= supportTolerance * 2.5
+        if (atRecentSupport) reasons += "PUT blocked: price is testing a repeatedly rejected horizontal support"
+
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
             momentumConflict -> Direction.WAIT
+            atRecentSupport -> Direction.WAIT
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
             strongBearMomentum && difference <= -20.0 -> Direction.PUT
             difference >= 30.0 && bull >= 38.0 -> Direction.CALL
-            difference <= -30.0 && bear >= 38.0 -> Direction.PUT
+            difference <= -30.0 && bear >= 38.0 && !atRecentSupport -> Direction.PUT
             else -> Direction.WAIT
         }
         // Confidence is a rule-strength estimate, not a measured win probability.
