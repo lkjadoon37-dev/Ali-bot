@@ -66,6 +66,28 @@ class PriceActionEngineTest {
         assertTrue(s.reasons.any { it.contains("Confirmed bearish momentum") })
     }
 
+
+    @Test fun bullishRecoveryCancelsBearishEngulfingSetup() {
+        val red = Candle(1.1025, 1.1026, 1.1000, 1.1002)
+        val greenRecovery = Candle(1.1002, 1.1020, 1.1001, 1.1015)
+        val s = engine.analyze(greenRecovery, listOf(red))
+        assertTrue(s.reasons.any { it.contains("Bearish setup cancelled") })
+        assertTrue(s.direction != Direction.PUT)
+    }
+
+    @Test fun repeatedSupportRetestBlocksPutEvenIfCurrentCandleIsRed() {
+        val history = listOf(
+            Candle(1.1020, 1.1030, 1.1000, 1.1025),
+            Candle(1.1025, 1.1032, 1.1001, 1.1010),
+            Candle(1.1010, 1.1020, 1.1000, 1.1015),
+            Candle(1.1015, 1.1020, 1.1001, 1.1010)
+        )
+        val redRetest = Candle(1.1010, 1.1012, 1.1000, 1.1002)
+        val s = engine.analyze(redRetest, history)
+        assertEquals(Direction.WAIT, s.direction)
+        assertTrue(s.reasons.any { it.contains("PUT blocked") })
+    }
+
     @Test fun latestOpposingCandleBlocksPrematureReversalSignal() {
         val history = listOf(
             Candle(1.1000, 1.1012, 1.0998, 1.1010),
