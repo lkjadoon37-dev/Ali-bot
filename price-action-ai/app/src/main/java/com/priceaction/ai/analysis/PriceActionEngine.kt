@@ -129,8 +129,7 @@ class PriceActionEngine(
         }?.let { candidateLows[it] }
         val atRecentSupport = supportLevel != null && supportTouchCount >= 2 &&
             current.low <= supportLevel + supportTolerance &&
-            current.close >= supportLevel - supportTolerance &&
-            current.close - supportLevel <= supportTolerance * 2.5
+            current.close >= supportLevel - supportTolerance
         if (atRecentSupport) reasons += "PUT blocked: price is testing a repeatedly rejected horizontal support"
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
