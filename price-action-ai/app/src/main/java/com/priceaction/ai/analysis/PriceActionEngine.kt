@@ -61,6 +61,14 @@ class PriceActionEngine(
             if(found.any{it.name=="BEARISH ENGULFING"}&&current.bearish&&current.close<patternCandle.low){
                 bear+=28.0;reasons+="Bearish engulfing confirmed by next closed candle below pattern low";candleType="CONFIRMED BEARISH ENGULFING"
             }
+            val otherBullishReversal=found.any{it.name in reversalPatterns&&it.side>0&&it.name!="BULLISH ENGULFING"}
+            val otherBearishReversal=found.any{it.name in reversalPatterns&&it.side<0&&it.name!="BEARISH ENGULFING"}
+            if(otherBullishReversal&&current.bullish&&current.close>patternCandle.high){
+                bull+=22.0;reasons+="Bullish reversal pattern confirmed by next closed candle above pattern high";candleType="CONFIRMED BULLISH REVERSAL"
+            }
+            if(otherBearishReversal&&current.bearish&&current.close<patternCandle.low){
+                bear+=22.0;reasons+="Bearish reversal pattern confirmed by next closed candle below pattern low";candleType="CONFIRMED BEARISH REVERSAL"
+            }
         }
 
         // Recent closed-candle sequence is stronger context than an isolated old pattern.
