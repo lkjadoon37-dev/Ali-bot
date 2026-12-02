@@ -5,6 +5,7 @@ import android.graphics.Color
 import com.priceaction.ai.Candle
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.ceil
 
 /**
  * Reconstructs approximate candles from coloured chart pixels.
@@ -68,13 +69,16 @@ class ScreenCandleSampler(
             if (columns.isEmpty()) return@mapNotNull null
             val highY = columns.minOf { minY[it] }
             val lowY = columns.maxOf { maxY[it] }
-            if (lowY - highY < 4) return@mapNotNull null
+            // A 2-pixel candle can still carry valid M1 body/wick information; reject only a flat scan line.
+            if (lowY - highY < 2) return@mapNotNull null
 
             val xStart = left + columns.first()
             val xEnd = left + columns.last()
             val bodyRows = mutableListOf<Triple<Int, Int, Int>>()
             // Require a horizontal body-width cluster so isolated wick pixels are not mistaken for body.
-            val rowThreshold = max(2, (columns.size * 0.30).toInt())
+            // A single sampled candle column must be allowed to form a body row too.
+            // The old hard minimum of 2 silently discarded all one-column candles.
+            val rowThreshold = max(1, ceil(columns.size * 0.30).toInt())
             for (y in highY..lowY step 2) {
                 var greenCount = 0
                 var redCount = 0
