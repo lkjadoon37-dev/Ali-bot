@@ -121,6 +121,25 @@ class ScreenCaptureService : Service() {
                     }
 
                     val nowMs = System.currentTimeMillis()
+
+                    // Refresh the signal once per new M1 minute. This prevents a
+                    // previous CALL/PUT from remaining visible across later candles.
+                    // The same existing candle engine and S/R analysis are reused.
+                    val currentMinute = nowMs / 60000L
+                    val lastSignalMinute = prefs.getLong("lastSignalMinute", 0L)
+                    if (!fullAnalysisRequested && lastSignalMinute > 0L &&
+                        currentMinute > lastSignalMinute
+                    ) {
+                        fullAnalysisRequested = true
+                        prefs.edit()
+                            .putString("direction", "WAIT")
+                            .putInt("confidence", 0)
+                            .putString("reasons", "New M1 candle detected. Refreshing signal.")
+                            .putString("reanalysisReason", "NEW M1 CANDLE")
+                            .apply()
+                        updateHud("NEW M1 CANDLE • RE-ANALYZING")
+                    }
+
                     if (fullAnalysisRequested && !ocrInProgress &&
                         nowMs - lastOcrAttemptMs >= OCR_INTERVAL_MS
                     ) {
