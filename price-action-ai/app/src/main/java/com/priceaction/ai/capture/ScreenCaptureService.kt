@@ -29,6 +29,7 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.priceaction.ai.analysis.PriceActionEngine
 import com.priceaction.ai.analysis.PriceLevelAnalyzer
 import com.priceaction.ai.analysis.PriceScaleCalibration
+import com.priceaction.ai.analysis.PriceLevelSnapshot
 import com.priceaction.ai.analysis.AxisPricePoint
 
 class ScreenCaptureService : Service() {
@@ -36,7 +37,10 @@ class ScreenCaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
     private var thread: HandlerThread? = null
-    private var lastDeviceMinute = -1L
+    private val fastPriceMonitor = FastPriceMonitor()
+    @Volatile private var activeLevels = PriceLevelSnapshot()
+    @Volatile private var fullAnalysisRequested = true
+    private var lastFastMonitorMs = 0L
     private var hudView: TextView? = null
     private var levelOverlay: SupportResistanceOverlayView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -109,13 +113,24 @@ class ScreenCaptureService : Service() {
                 bitmap.copyPixelsFromBuffer(buffer)
                 val chart = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
                 try {
-                    val candles = sampler.sample(chart)
-                    val calibrationNow = System.currentTimeMillis()
-                    if (!ocrInProgress && calibrationNow - lastOcrAttemptMs >= OCR_INTERVAL_MS) {
-                        lastOcrAttemptMs = calibrationNow
+                    val prefs = getSharedPreferences("price_action", MODE_PRIVATE)
+                    if (prefs.getBoolean("forceFullAnalysis", false)) {
+                        fullAnalysisRequested = true
+                        fastPriceMonitor.reset()
+                        prefs.edit().putBoolean("forceFullAnalysis", false).apply()
+                    }
+
+                    val nowMs = System.currentTimeMillis()
+                    if (fullAnalysisRequested && !ocrInProgress &&
+                        nowMs - lastOcrAttemptMs >= OCR_INTERVAL_MS
+                    ) {
+                        // Full image/OCR/candle analysis runs only on first start,
+                        // a confirmed S/R break, or an explicit user refresh.
+                        fullAnalysisRequested = false
+                        lastOcrAttemptMs = nowMs
                         ocrInProgress = true
-                        val ocrBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
-                        val imageForOcr = InputImage.fromBitmap(ocrBitmap, 0)
+                        val analysisBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
+                        val imageForOcr = InputImage.fromBitmap(analysisBitmap, 0)
                         textRecognizer.process(imageForOcr)
                             .addOnSuccessListener { visionText ->
                                 val axisLabels = visionText.textBlocks
@@ -124,165 +139,277 @@ class ScreenCaptureService : Service() {
                                         val textBounds = line.boundingBox ?: return@mapNotNull null
                                         val centerX = textBounds.exactCenterX()
                                         val centerY = textBounds.exactCenterY().toDouble()
-                                        // Read price labels only from the right-axis strip.
-                                        // Vertical chart bounds are inferred from the tick coordinates.
-                                        if (centerX < ocrBitmap.width * AXIS_LEFT_FRACTION ||
-                                            centerX > ocrBitmap.width * AXIS_RIGHT_FRACTION ||
-                                            centerY < ocrBitmap.height * 0.06 ||
-                                            centerY > ocrBitmap.height * 0.92
+                                        if (centerX < analysisBitmap.width * AXIS_LEFT_FRACTION ||
+                                            centerX > analysisBitmap.width * AXIS_RIGHT_FRACTION ||
+                                            centerY < analysisBitmap.height * 0.06 ||
+                                            centerY > analysisBitmap.height * 0.92
                                         ) return@mapNotNull null
-                                        val match = PRICE_LABEL_REGEX.find(line.text.replace(",", ".")) ?: return@mapNotNull null
-                                        val price = match.value.toDoubleOrNull() ?: return@mapNotNull null
-                                        Triple(AxisPricePoint(centerY, price), textBounds.left, textBounds.right)
+                                        val match = PRICE_LABEL_REGEX.find(
+                                            line.text.replace(",", ".")
+                                        ) ?: return@mapNotNull null
+                                        val price = match.value.toDoubleOrNull()
+                                            ?: return@mapNotNull null
+                                        Triple(
+                                            AxisPricePoint(centerY, price),
+                                            textBounds.left,
+                                            textBounds.right
+                                        )
                                     }
                                 val axisPoints = axisLabels.map { it.first }
-                                val prefsForCalibration = getSharedPreferences("price_action", MODE_PRIVATE)
-                                val roundStep = prefsForCalibration.getString("calibration_step", "0.005")
+                                val calibrationPrefs = getSharedPreferences(
+                                    "price_action", MODE_PRIVATE
+                                )
+                                val roundStep = calibrationPrefs
+                                    .getString("calibration_step", "0.005")
                                     ?.toDoubleOrNull() ?: 0.005
                                 val detectedTop = axisPoints.minOfOrNull { it.y }
                                 val detectedBottom = axisPoints.maxOfOrNull { it.y }
                                 val axisLeft = axisLabels.minOfOrNull { it.second }
+
                                 if (axisPoints.size >= 2 && detectedTop != null &&
                                     detectedBottom != null && axisLeft != null
                                 ) {
                                     sampler.updatePlotBounds(
-                                        left = (ocrBitmap.width * DEFAULT_PLOT_LEFT_FRACTION).toInt(),
+                                        left = (analysisBitmap.width *
+                                            DEFAULT_PLOT_LEFT_FRACTION).toInt(),
                                         top = detectedTop.toInt(),
                                         right = axisLeft - AXIS_GAP_PX,
                                         bottom = detectedBottom.toInt(),
-                                        width = ocrBitmap.width,
-                                        height = ocrBitmap.height
+                                        width = analysisBitmap.width,
+                                        height = analysisBitmap.height
                                     )
                                 }
+
                                 val plot = sampler.plotBounds
-                                val fitted = if (plot != null) PriceScaleCalibration.fromAxisLabels(
-                                    axisPoints,
-                                    plot.top.toDouble(),
-                                    plot.bottom.toDouble(),
-                                    roundStep
-                                ) else null
-                                if (fitted != null) {
-                                    activeCalibration = fitted
-                                    prefsForCalibration.edit()
-                                        .putString("calibration_top", fitted.topPrice.toString())
-                                        .putString("calibration_bottom", fitted.bottomPrice.toString())
+                                val fitted = if (plot != null) {
+                                    PriceScaleCalibration.fromAxisLabels(
+                                        axisPoints,
+                                        plot.top.toDouble(),
+                                        plot.bottom.toDouble(),
+                                        roundStep
+                                    )
+                                } else null
+                                val savedTop = calibrationPrefs
+                                    .getString("calibration_top", "")?.toDoubleOrNull()
+                                val savedBottom = calibrationPrefs
+                                    .getString("calibration_bottom", "")?.toDoubleOrNull()
+                                val calibration = fitted ?: if (
+                                    savedTop != null && savedBottom != null && plot != null
+                                ) {
+                                    PriceScaleCalibration(
+                                        topPrice = savedTop,
+                                        bottomPrice = savedBottom,
+                                        roundStep = roundStep,
+                                        chartTopY = plot.top.toDouble(),
+                                        chartBottomY = plot.bottom.toDouble()
+                                    ).takeIf { it.isValid }
+                                } else null
+
+                                if (calibration != null) {
+                                    activeCalibration = calibration
+                                    calibrationPrefs.edit()
+                                        .putString("calibration_top", calibration.topPrice.toString())
+                                        .putString("calibration_bottom", calibration.bottomPrice.toString())
                                         .putInt("calibration_labels_detected", axisPoints.size)
-                                        .putString("calibration_status", "AUTO CALIBRATED")
+                                        .putString(
+                                            "calibration_status",
+                                            if (fitted != null) "AUTO CALIBRATED"
+                                            else "MANUAL SCALE FALLBACK"
+                                        )
                                         .apply()
                                 } else {
-                                    prefsForCalibration.edit()
+                                    activeCalibration = null
+                                    calibrationPrefs.edit()
                                         .putInt("calibration_labels_detected", axisPoints.size)
-                                        .putString("calibration_status", "WAITING FOR 2+ VALID PRICE LABELS")
+                                        .putString(
+                                            "calibration_status",
+                                            "WAITING FOR 2+ VALID PRICE LABELS"
+                                        )
                                         .apply()
+                                }
+
+                                // This is the only candle segmentation pass between
+                                // full-analysis triggers. The final detected bar is live.
+                                val candles = sampler.sample(analysisBitmap)
+                                val closedCount = (candles.size - 1).coerceAtLeast(0)
+                                calibrationPrefs.edit()
+                                    .putString("scannerDiagnostics", sampler.diagnostics)
+                                    .putInt("detectedCandles", candles.size)
+                                    .putInt("closedCandles", closedCount)
+                                    .putLong(
+                                        "lastFullAnalysisMs",
+                                        System.currentTimeMillis()
+                                    )
+                                    .apply()
+
+                                if (closedCount >= MIN_CLOSED_CANDLES) {
+                                    val rawClosed = candles[candles.lastIndex - 1]
+                                    val rawHistory = candles.dropLast(2)
+                                        .takeLast(MAX_HISTORY_CANDLES - 1)
+                                    val closed = calibration?.toRealPrice(rawClosed)
+                                        ?: rawClosed
+                                    val history = if (calibration != null) {
+                                        rawHistory.map { calibration.toRealPrice(it) }
+                                    } else rawHistory
+
+                                    val signal = engine.analyze(
+                                        closed, history, calibration != null
+                                    )
+                                    val zones = levelAnalyzer.analyze(history + closed)
+                                    activeLevels = zones
+                                    fastPriceMonitor.reset()
+                                    mainHandler.post {
+                                        if (calibration != null) {
+                                            levelOverlay?.update(
+                                                zones, calibration, sampler.plotBounds
+                                            )
+                                        } else {
+                                            levelOverlay?.clear()
+                                        }
+                                    }
+
+                                    calibrationPrefs.edit()
+                                        .putString(
+                                            "supportZoneLower",
+                                            zones.supportLower?.toString() ?: ""
+                                        )
+                                        .putString(
+                                            "supportZoneUpper",
+                                            zones.supportUpper?.toString() ?: ""
+                                        )
+                                        .putString(
+                                            "resistanceZoneLower",
+                                            zones.resistanceLower?.toString() ?: ""
+                                        )
+                                        .putString(
+                                            "resistanceZoneUpper",
+                                            zones.resistanceUpper?.toString() ?: ""
+                                        )
+                                        .putString("supportZoneWarning", zones.warning)
+                                        .putString("direction", signal.direction.name)
+                                        .putInt("confidence", signal.confidence)
+                                        .putString(
+                                            "reasons",
+                                            signal.reasons.joinToString(" • ")
+                                        )
+                                        .putString("candleType", signal.candleType)
+                                        .putString(
+                                            "roundNumberEvent",
+                                            signal.roundNumberEvent
+                                        )
+                                        .putBoolean(
+                                            "roundNumberActive",
+                                            calibration != null
+                                        )
+                                        .putInt("buy", signal.buyingPressure)
+                                        .putInt("sell", signal.sellingPressure)
+                                        .putString(
+                                            "supportLevel",
+                                            signal.supportLevel?.toString() ?: ""
+                                        )
+                                        .putString(
+                                            "resistanceLevel",
+                                            signal.resistanceLevel?.toString() ?: ""
+                                        )
+                                        .putInt("supportStrength", signal.supportStrength)
+                                        .putInt("resistanceStrength", signal.resistanceStrength)
+                                        .putInt("supportTouches", signal.supportTouches)
+                                        .putInt("resistanceTouches", signal.resistanceTouches)
+                                        .putString("levelWarning", signal.levelWarning)
+                                        .putLong(
+                                            "lastSignalMinute",
+                                            System.currentTimeMillis() / 60000L
+                                        )
+                                        .apply()
+                                    updateHud(
+                                        "FULL ANALYSIS • ${signal.direction.name} " +
+                                            "${signal.confidence}% • ${closedCount} CLOSED"
+                                    )
+                                    // Do not run OCR/candle segmentation again until
+                                    // a zone break or explicit refresh is requested.
+                                } else {
+                                    calibrationPrefs.edit()
+                                        .putString("direction", "WAIT")
+                                        .putInt("confidence", 0)
+                                        .putString(
+                                            "reasons",
+                                            "Not enough closed candles: " +
+                                                "$closedCount/$MIN_CLOSED_CANDLES"
+                                        )
+                                        .apply()
+                                    updateHud(
+                                        "WAIT • $closedCount/$MIN_CLOSED_CANDLES CLOSED CANDLES"
+                                    )
+                                    fullAnalysisRequested = true
                                 }
                             }
                             .addOnFailureListener { error ->
-                                getSharedPreferences("price_action", MODE_PRIVATE).edit()
-                                    .putString("calibration_status", "OCR ERROR: ${error.javaClass.simpleName}")
+                                prefs.edit()
+                                    .putString(
+                                        "calibration_status",
+                                        "OCR ERROR: ${error.javaClass.simpleName}"
+                                    )
                                     .apply()
+                                fullAnalysisRequested = true
                             }
                             .addOnCompleteListener {
-                                ocrBitmap.recycle()
+                                analysisBitmap.recycle()
                                 ocrInProgress = false
                             }
-                    }
-
-                    val now = System.currentTimeMillis() / 60000L
-                    val prefs = getSharedPreferences("price_action", MODE_PRIVATE)
-                    val closedCount = (candles.size - 1).coerceAtLeast(0)
-                    prefs.edit()
-                        .putString("scannerDiagnostics", sampler.diagnostics)
-                        .putInt("detectedCandles", candles.size)
-                        .putInt("closedCandles", closedCount)
-                        .putLong("lastFrameMinute", now).apply()
-
-                    if (lastDeviceMinute == -1L || now != lastDeviceMinute) {
-                        if (closedCount >= MIN_CLOSED_CANDLES) {
-                            val prefsNow = getSharedPreferences("price_action", MODE_PRIVATE)
-                            val top = prefsNow.getString("calibration_top", "")?.toDoubleOrNull()
-                            val bottom = prefsNow.getString("calibration_bottom", "")?.toDoubleOrNull()
-                            val step = prefsNow.getString("calibration_step", "0.005")
-                                ?.toDoubleOrNull() ?: 0.005
-                            val plot = sampler.plotBounds
-                            val calibration = activeCalibration?.takeIf { it.isValid } ?: if (top != null && bottom != null) {
-                                PriceScaleCalibration(
-                                    topPrice = top,
-                                    bottomPrice = bottom,
-                                    roundStep = step,
-                                    chartTopY = plot?.top?.toDouble(),
-                                    chartBottomY = plot?.bottom?.toDouble()
-                                ).takeIf { it.isValid }
-                            } else null
-
-                            // The sampler's final bar is the still-forming candle.
-                            // Analyse every earlier (fully closed) candle, up to 120.
-                            val rawClosed = candles[candles.lastIndex - 1]
-                            val rawHistory = candles.dropLast(2).takeLast(MAX_HISTORY_CANDLES - 1)
-                            val closed = if (calibration != null) {
-                                calibration.toRealPrice(rawClosed)
-                            } else rawClosed
-                            val history = if (calibration != null) {
-                                rawHistory.map { calibration.toRealPrice(it) }
-                            } else rawHistory
-
-                            val signal = engine.analyze(closed, history, calibration != null)
-                            // Zones are recomputed once per newly closed M1 candle, never per frame.
-                            val zones = levelAnalyzer.analyze(history + closed)
-                            mainHandler.post {
-                                if (calibration != null) {
-                                    levelOverlay?.update(zones, calibration, sampler.plotBounds)
-                                } else {
-                                    levelOverlay?.clear()
-                                }
-                            }
+                    } else if (!fullAnalysisRequested &&
+                        nowMs - lastFastMonitorMs >= FAST_MONITOR_INTERVAL_MS
+                    ) {
+                        // Fast path: inspect only the live blue quote marker; no OCR,
+                        // candle segmentation, indicators, or S/R recomputation.
+                        lastFastMonitorMs = nowMs
+                        val reading = fastPriceMonitor.read(
+                            chart,
+                            sampler.plotBounds,
+                            activeCalibration,
+                            activeLevels
+                        )
+                        if (reading.price != null) {
                             prefs.edit()
-                                .putString("supportZoneLower", zones.supportLower?.toString() ?: "")
-                                .putString("supportZoneUpper", zones.supportUpper?.toString() ?: "")
-                                .putString("resistanceZoneLower", zones.resistanceLower?.toString() ?: "")
-                                .putString("resistanceZoneUpper", zones.resistanceUpper?.toString() ?: "")
-                                .putString("supportZoneWarning", zones.warning)
+                                .putString("livePrice", reading.price.toString())
+                                .putInt("livePriceMarkerY", reading.markerY ?: -1)
+                                .putLong("lastFastMonitorMs", nowMs)
                                 .apply()
-                            prefs.edit()
-                                .putString("direction", signal.direction.name)
-                                .putInt("confidence", signal.confidence)
-                                .putString("reasons", signal.reasons.joinToString(" • "))
-                                .putString("candleType", signal.candleType)
-                                .putString("roundNumberEvent", signal.roundNumberEvent)
-                                .putBoolean("roundNumberActive", calibration != null)
-                                .putInt("buy", signal.buyingPressure)
-                                .putInt("sell", signal.sellingPressure)
-                                .putString("supportLevel", signal.supportLevel?.toString() ?: "")
-                                .putString("resistanceLevel", signal.resistanceLevel?.toString() ?: "")
-                                .putInt("supportStrength", signal.supportStrength)
-                                .putInt("resistanceStrength", signal.resistanceStrength)
-                                .putInt("supportTouches", signal.supportTouches)
-                                .putInt("resistanceTouches", signal.resistanceTouches)
-                                .putString("levelWarning", signal.levelWarning)
-                                .putLong("lastSignalMinute", now).apply()
-                            updateHud(
-                                "${signal.direction.name}  ${signal.confidence}%  •  " +
-                                    "${closedCount} CLOSED CANDLES  •  ${signal.levelWarning}"
-                            )
-                            lastDeviceMinute = now
-                        } else {
-                            // Do not lock this minute: keep checking each frame so that
-                            // the scanner can start as soon as candle #15 is recognised.
-                            prefs.edit()
-                                .putString("direction", "WAIT")
-                                .putInt("confidence", 0)
-                                .putString(
-                                    "reasons",
-                                    "Not enough closed candles: ${closedCount}/${MIN_CLOSED_CANDLES}"
-                                )
-                                .putLong("lastSignalMinute", now).apply()
-                            updateHud("WAIT  •  ${closedCount}/${MIN_CLOSED_CANDLES} CLOSED CANDLES")
+                        }
+                        when (reading.confirmedBreak) {
+                            FastPriceMonitor.Break.SUPPORT -> {
+                                fullAnalysisRequested = true
+                                prefs.edit()
+                                    .putString("reanalysisReason", "SUPPORT BREAK")
+                                    .putString("direction", "WAIT")
+                                    .putInt("confidence", 0)
+                                    .putString(
+                                        "reasons",
+                                        "Support break confirmed. Refreshing chart analysis."
+                                    )
+                                    .apply()
+                                updateHud("SUPPORT BREAK • RE-ANALYZING")
+                            }
+                            FastPriceMonitor.Break.RESISTANCE -> {
+                                fullAnalysisRequested = true
+                                prefs.edit()
+                                    .putString("reanalysisReason", "RESISTANCE BREAK")
+                                    .putString("direction", "WAIT")
+                                    .putInt("confidence", 0)
+                                    .putString(
+                                        "reasons",
+                                        "Resistance break confirmed. Refreshing chart analysis."
+                                    )
+                                    .apply()
+                                updateHud("RESISTANCE BREAK • RE-ANALYZING")
+                            }
+                            FastPriceMonitor.Break.NONE -> Unit
                         }
                     }
+
                     prefs.edit()
                         .putBoolean("screenConnected", true)
-                        .putInt("detectedCandles", candles.size)
-                        .putInt("closedCandles", closedCount)
-                        .putLong("lastFrameMinute", now).apply()
+                        .putLong("lastFrameMinute", System.currentTimeMillis() / 60000L)
+                        .apply()
                 } finally {
                     chart.recycle()
                 }
@@ -420,6 +547,7 @@ class ScreenCaptureService : Service() {
         private const val MIN_CLOSED_CANDLES = 15
         private const val MAX_HISTORY_CANDLES = 120
         private const val OCR_INTERVAL_MS = 2500L
+        private const val FAST_MONITOR_INTERVAL_MS = 250L
         private const val AXIS_LEFT_FRACTION = 0.80f
         private const val AXIS_RIGHT_FRACTION = 0.995f
         private const val DEFAULT_PLOT_LEFT_FRACTION = 0.04f
