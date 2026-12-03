@@ -1,7 +1,6 @@
 package com.priceaction.ai.analysis
 
 import com.priceaction.ai.Candle
-import com.priceaction.ai.Direction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,9 +47,8 @@ class PriceScaleCalibrationTest {
     }
 }
 
-
 class PriceScaleCoordinateMappingTest {
-    @org.junit.Test fun yToPriceAndPriceToYUseRealTickCoordinates() {
+    @Test fun yToPriceAndPriceToYUseRealTickCoordinates() {
         val calibration = PriceScaleCalibration.fromAxisLabels(
             listOf(
                 AxisPricePoint(100.0, 0.83580),
@@ -61,11 +59,11 @@ class PriceScaleCoordinateMappingTest {
             chartBottomY = 320.0,
             roundStep = 0.0001
         )!!
-        org.junit.Assert.assertEquals(0.83570, calibration.priceAtY(150.0)!!, 1e-8)
-        org.junit.Assert.assertEquals(150.0, calibration.yAtPrice(0.83570)!!, 1e-6)
+        assertEquals(0.83570, calibration.priceAtY(150.0)!!, 1e-8)
+        assertEquals(150.0, calibration.yAtPrice(0.83570)!!, 1e-6)
     }
 
-    @org.junit.Test fun mappingFallsBackToChartBoundsWithoutNanOrInfinity() {
+    @Test fun mappingFallsBackToChartBoundsWithoutNanOrInfinity() {
         val calibration = PriceScaleCalibration(
             topPrice = 1.2,
             bottomPrice = 1.0,
@@ -73,15 +71,33 @@ class PriceScaleCoordinateMappingTest {
             chartTopY = 100.0,
             chartBottomY = 300.0
         )
-        org.junit.Assert.assertEquals(1.1, calibration.priceAtY(200.0)!!, 1e-9)
-        org.junit.Assert.assertEquals(200.0, calibration.yAtPrice(1.1)!!, 1e-9)
-        org.junit.Assert.assertTrue(calibration.priceAtY(Double.NaN) == null)
-        org.junit.Assert.assertTrue(calibration.yAtPrice(Double.POSITIVE_INFINITY) == null)
+        assertEquals(1.1, calibration.priceAtY(200.0)!!, 1e-9)
+        assertEquals(200.0, calibration.yAtPrice(1.1)!!, 1e-9)
+        assertTrue(calibration.priceAtY(Double.NaN) == null)
+        assertTrue(calibration.yAtPrice(Double.POSITIVE_INFINITY) == null)
     }
 
-    @org.junit.Test fun invalidCalibrationReturnsNullInsteadOfNonFiniteValues() {
+    @Test fun invalidCalibrationReturnsNullInsteadOfNonFiniteValues() {
         val calibration = PriceScaleCalibration(1.0, 1.0, 0.0)
-        org.junit.Assert.assertTrue(calibration.priceAtY(150.0) == null)
-        org.junit.Assert.assertTrue(calibration.yAtPrice(1.0) == null)
+        assertTrue(calibration.priceAtY(150.0) == null)
+        assertTrue(calibration.yAtPrice(1.0) == null)
+    }
+
+    @Test fun candleConversionUsesSamePiecewiseTicksAsOverlay() {
+        val ticks = listOf(
+            AxisPricePoint(100.0, 0.79100),
+            AxisPricePoint(460.0, 0.78900),
+            AxisPricePoint(568.0, 0.78800),
+            AxisPricePoint(663.0, 0.78700)
+        )
+        val calibration = PriceScaleCalibration.fromAxisLabels(
+            ticks, chartTopY = 100.0, chartBottomY = 663.0, roundStep = 0.0001
+        )!!
+        val normalizedY = 2.0 - (568.0 - 100.0) / (663.0 - 100.0)
+        val candle = calibration.toRealPrice(
+            Candle(normalizedY, normalizedY + 0.0001, normalizedY - 0.0001, normalizedY)
+        )
+        assertEquals(0.78800, candle.close, 1e-8)
+        assertEquals(0.78800, calibration.priceAtY(568.0)!!, 1e-8)
     }
 }
