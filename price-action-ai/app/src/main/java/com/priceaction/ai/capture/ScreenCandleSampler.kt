@@ -19,12 +19,33 @@ class ScreenCandleSampler(
 ) {
     var diagnostics: String = "Scanner starting"
         private set
+    var plotBounds: ScreenPlotBounds? = null
+        private set
+
+    /**
+     * Updates the S&R sampling rectangle from OCR-detected price-axis tick geometry.
+     * Invalid/partial detections are ignored, preserving the last safe bounds.
+     */
+    fun updatePlotBounds(left: Int, top: Int, right: Int, bottom: Int, width: Int, height: Int) {
+        if (width <= 1 || height <= 1) return
+        val safeLeft = left.coerceIn(0, width - 2)
+        val safeRight = right.coerceIn(safeLeft + 1, width)
+        val safeTop = top.coerceIn(0, height - 2)
+        val safeBottom = bottom.coerceIn(safeTop + 1, height)
+        if (safeRight - safeLeft < width * 0.35 || safeBottom - safeTop < height * 0.20) return
+        plotBounds = ScreenPlotBounds(safeLeft, safeTop, safeRight, safeBottom)
+    }
 
     fun sample(bitmap: Bitmap): List<Candle> {
-        val left = (bitmap.width * leftFraction).toInt().coerceIn(0, bitmap.width - 1)
-        val right = (bitmap.width * rightFraction).toInt().coerceIn(left + 1, bitmap.width)
-        val top = (bitmap.height * topFraction).toInt().coerceIn(0, bitmap.height - 1)
-        val bottom = (bitmap.height * bottomFraction).toInt().coerceIn(top + 1, bitmap.height)
+        val detected = plotBounds
+        val left = (detected?.left ?: (bitmap.width * leftFraction).toInt())
+            .coerceIn(0, bitmap.width - 1)
+        val right = (detected?.right ?: (bitmap.width * rightFraction).toInt())
+            .coerceIn(left + 1, bitmap.width)
+        val top = (detected?.top ?: (bitmap.height * topFraction).toInt())
+            .coerceIn(0, bitmap.height - 1)
+        val bottom = (detected?.bottom ?: (bitmap.height * bottomFraction).toInt())
+            .coerceIn(top + 1, bitmap.height)
         val hits = IntArray(right - left)
         val minY = IntArray(right - left) { bottom }
         val maxY = IntArray(right - left) { top }
@@ -129,7 +150,20 @@ class ScreenCandleSampler(
         diagnostics =
             "Screen ${bitmap.width}x${bitmap.height} | ROI x:${left}-${right} y:${top}-${bottom} | " +
                 "green:$greenPixels red:$redPixels | active columns:${active.size} | " +
-                "groups:${groups.size} | rejected:$rejectedGroups | candles:${result.size}"
+                "groups:${groups.size} | rejected:$rejectedGroups | candles:${result.size} | " +
+                "activeX:${left + active.first()}-${left + active.last()} | " +
+                "plot:${left},$top-$right,$bottom"
         return result
     }
+}
+
+
+/** Bitmap-space plot bounds detected from the right-axis OCR geometry. */
+data class ScreenPlotBounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int
+) {
+    val isValid: Boolean get() = right > left && bottom > top
 }
