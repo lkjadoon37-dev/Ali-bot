@@ -3,216 +3,332 @@ package com.priceaction.ai.analysis
 import com.priceaction.ai.Candle
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 /**
- * Multi-level closed-candle S/R detector.
- * Two consecutive closes beyond a zone reverse its role:
- * broken support becomes resistance; broken resistance becomes support.
+ * Selective closed-candle support/resistance detector.
+ *
+ * A level is accepted only when it has distinct price reactions, not merely
+ * several adjacent candles. Two consecutive closes beyond the zone confirm
+ * a break and reverse the zone's role.
  */
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
-    private val toleranceRangeFactor: Double = 0.24,
+    private val toleranceRangeFactor: Double = 0.22,
     private val minimumTouches: Int = 2,
-    private val maximumLevelsPerSide: Int = 8
+    private val maximumLevelsPerSide: Int = 4
 ) {
     private data class Reaction(
-        val index: Int, val price: Double, val weight: Int, val rejection: Boolean,
-        val zoneLower: Double, val zoneUpper: Double
+        val index: Int,
+        val price: Double,
+        val weight: Int,
+        val rejection: Boolean,
+        val zoneLower: Double,
+        val zoneUpper: Double
     )
+
     private enum class LevelRole { SUPPORT, RESISTANCE }
+
     private data class Zone(
-        val price: Double, val touches: Int, val rejections: Int, val strength: Int,
-        val lower: Double, val upper: Double, val rank: Double, val role: LevelRole,
-        val brokeDownNow: Boolean, val brokeUpNow: Boolean
+        val price: Double,
+        val touches: Int,
+        val rejections: Int,
+        val strength: Int,
+        val lower: Double,
+        val upper: Double,
+        val rank: Double,
+        val role: LevelRole,
+        val brokeDownNow: Boolean,
+        val brokeUpNow: Boolean
     )
 
     fun analyze(input: List<Candle>): PriceLevelSnapshot {
         val candles = input.takeLast(lookback)
-        if (candles.size < 8) return PriceLevelSnapshot()
+        if (candles.size < 10) return PriceLevelSnapshot()
+
         val current = candles.last()
-        val averageRange = candles.takeLast(20).map { it.range }.average().coerceAtLeast(1e-9)
+        val recentRanges = candles.takeLast(20).map { it.range }.sorted()
+        val averageRange = recentRanges[recentRanges.size / 2].coerceAtLeast(1e-9)
         val tolerance = max(averageRange * toleranceRangeFactor, abs(current.close) * 0.00001)
         val lows = mutableListOf<Reaction>()
         val highs = mutableListOf<Reaction>()
 
-        for (i in 1 until candles.lastIndex) {
+        // Use confirmed local pivots and candle rejection; ignore the unfinished
+        // edge candles so a moving candle cannot manufacture a new level.
+        for (i in 2 until candles.lastIndex - 2) {
             val c = candles[i]
             val lowerRatio = c.lowerWick / c.range
             val upperRatio = c.upperWick / c.range
-            val bullReject = lowerRatio >= 0.34 && c.closeLocation >= 0.58 &&
-                c.lowerWick >= max(c.body * 0.75, c.range * 0.18)
-            val bearReject = upperRatio >= 0.34 && c.closeLocation <= 0.42 &&
-                c.upperWick >= max(c.body * 0.75, c.range * 0.18)
-            val sharpBull = c.bullish && c.closeLocation >= 0.82 && c.bodyRatio >= 0.45
-            val sharpBear = c.bearish && c.closeLocation <= 0.18 && c.bodyRatio >= 0.45
-            val l2 = candles.getOrNull(i - 2); val l1 = candles.getOrNull(i - 1)
-            val r1 = candles.getOrNull(i + 1); val r2 = candles.getOrNull(i + 2)
-            val swingHigh = l2 != null && l1 != null && r1 != null && r2 != null &&
-                c.high >= max(l2.high, l1.high) && c.high > max(r1.high, r2.high)
-            val swingLow = l2 != null && l1 != null && r1 != null && r2 != null &&
-                c.low <= minOf(l2.low, l1.low) && c.low < minOf(r1.low, r2.low)
-            if ((swingHigh || bearReject || sharpBear) && candles[i - 1].close < c.high - tolerance * 0.05)
+
+            val bullReject = lowerRatio >= 0.38 &&
+                c.closeLocation >= 0.62 &&
+                c.lowerWick >= max(c.body * 0.85, c.range * 0.20)
+            val bearReject = upperRatio >= 0.38 &&
+                c.closeLocation <= 0.38 &&
+                c.upperWick >= max(c.body * 0.85, c.range * 0.20)
+
+            val swingHigh = c.high >= candles[i - 2].high &&
+                c.high >= candles[i - 1].high &&
+                c.high > candles[i + 1].high &&
+                c.high > candles[i + 2].high
+            val swingLow = c.low <= candles[i - 2].low &&
+                c.low <= candles[i - 1].low &&
+                c.low < candles[i + 1].low &&
+                c.low < candles[i + 2].low
+
+            if (swingHigh || bearReject) {
+                val weight = when {
+                    bearReject && swingHigh -> 4
+                    bearReject -> 3
+                    else -> 2
+                }
                 highs += Reaction(
-                    i, c.high, if (bearReject) 3 else if (sharpBear) 2 else 1,
-                    bearReject || sharpBear, minOf(c.open, c.close), c.high
+                    i, c.high, weight, bearReject,
+                    max(c.open, c.close), c.high
                 )
-            if ((swingLow || bullReject || sharpBull) && candles[i - 1].close > c.low + tolerance * 0.05)
+            }
+
+            if (swingLow || bullReject) {
+                val weight = when {
+                    bullReject && swingLow -> 4
+                    bullReject -> 3
+                    else -> 2
+                }
                 lows += Reaction(
-                    i, c.low, if (bullReject) 3 else if (sharpBull) 2 else 1,
-                    bullReject || sharpBull, c.low, maxOf(c.open, c.close)
+                    i, c.low, weight, bullReject,
+                    c.low, min(c.open, c.close)
                 )
+            }
         }
 
         fun buildZones(points: List<Reaction>, originalRole: LevelRole): List<Zone> {
             val clusters = mutableListOf<MutableList<Reaction>>()
             for (point in points.sortedBy { it.price }) {
                 val group = clusters.lastOrNull()
-                val center = group?.let { g -> g.sumOf { it.price * it.weight } / g.sumOf { it.weight }.coerceAtLeast(1) }
-                if (group != null && center != null && abs(point.price - center) <= tolerance) group += point
-                else clusters += mutableListOf(point)
+                val center = group?.let { g ->
+                    g.sumOf { it.price * it.weight } /
+                        g.sumOf { it.weight }.coerceAtLeast(1)
+                }
+                if (group != null && center != null &&
+                    abs(point.price - center) <= tolerance
+                ) {
+                    group += point
+                } else {
+                    clusters += mutableListOf(point)
+                }
             }
+
             return clusters.mapNotNull { group ->
+                // A cluster gets one vote per distinct reaction. Repeated pivots
+                // only one or two candles apart are not independent retests.
                 val unique = mutableListOf<Reaction>()
-                for (r in group.sortedBy { it.index }) {
-                    val prior = unique.lastOrNull()
-                    if (prior == null || r.index - prior.index >= 2) unique += r
-                    else if (r.weight > prior.weight) unique[unique.lastIndex] = r
+                for (reaction in group.sortedBy { it.index }) {
+                    val previous = unique.lastOrNull()
+                    if (previous == null || reaction.index - previous.index >= 3) {
+                        unique += reaction
+                    } else if (reaction.weight > previous.weight) {
+                        unique[unique.lastIndex] = reaction
+                    }
                 }
                 if (unique.size < minimumTouches) return@mapNotNull null
-                val weight = unique.sumOf { it.weight }.coerceAtLeast(1)
-                val center = unique.sumOf { it.price * it.weight } / weight
-                // Build a real horizontal band from the reaction candles:
-                // support spans lower-wick tip to the lower body edge; resistance
-                // spans the upper body edge to the upper-wick tip. Average boundaries
-                // across distinct touches, then cap excessive width.
-                val rawLower = unique.sumOf { it.zoneLower * it.weight } / weight
-                val rawUpper = unique.sumOf { it.zoneUpper * it.weight } / weight
-                val halfWidthLimit = averageRange * 0.55
-                var lower = maxOf(rawLower, center - halfWidthLimit)
-                var upper = minOf(rawUpper, center + halfWidthLimit)
-                if (upper - lower < tolerance * 0.50) {
+
+                val weightSum = unique.sumOf { it.weight }.coerceAtLeast(1)
+                val center = unique.sumOf { it.price * it.weight } / weightSum
+
+                val rawLower = unique.sumOf { it.zoneLower * it.weight } / weightSum
+                val rawUpper = unique.sumOf { it.zoneUpper * it.weight } / weightSum
+                val maxWidth = averageRange * 0.65
+                var lower = max(rawLower, center - maxWidth)
+                var upper = min(rawUpper, center + maxWidth)
+
+                if (upper <= lower || upper - lower < tolerance * 0.35) {
                     if (originalRole == LevelRole.SUPPORT) {
-                        lower = center
-                        upper = minOf(center + tolerance * 0.50, center + halfWidthLimit)
+                        lower = center - tolerance * 0.10
+                        upper = center + tolerance * 0.45
                     } else {
-                        lower = maxOf(center - tolerance * 0.50, center - halfWidthLimit)
-                        upper = center
+                        lower = center - tolerance * 0.45
+                        upper = center + tolerance * 0.10
                     }
                 }
 
-                // Track the most recent confirmed breakout direction after the first touch.
-                var above = 0; var below = 0; var lastBreak: LevelRole? = null
-                for (index in (unique.minOf { it.index } + 1)..candles.lastIndex) {
-                    val close = candles[index].close
-                    when {
-                        close > upper + tolerance * 0.20 -> {
-                            above++; below = 0
-                            if (above >= 2) lastBreak = LevelRole.SUPPORT
+                // Count only reactions followed by a meaningful move away from
+                // the level within the next four candles.
+                val effectiveRejections = unique.count { reaction ->
+                    val end = min(candles.lastIndex, reaction.index + 4)
+                    if (reaction.index >= end) {
+                        false
+                    } else if (originalRole == LevelRole.SUPPORT) {
+                        (reaction.index + 1..end).any {
+                            candles[it].high - reaction.price >= averageRange * 0.55
                         }
-                        close < lower - tolerance * 0.20 -> {
-                            below++; above = 0
-                            if (below >= 2) lastBreak = LevelRole.RESISTANCE
+                    } else {
+                        (reaction.index + 1..end).any {
+                            reaction.price - candles[it].low >= averageRange * 0.55
                         }
-                        else -> { above = 0; below = 0 }
                     }
                 }
-                val role = lastBreak ?: originalRole
-                val recency = unique.maxOf { it.index }.toDouble() / (candles.size - 1).coerceAtLeast(1)
-                val strength = ((unique.size * 10).coerceAtMost(40) +
-                    (weight * 6).coerceAtMost(30) + (recency * 20).toInt()).coerceIn(0, 100)
-                val rank = (100.0 / (1.0 + abs(current.close - center) / tolerance)) * 0.42 +
-                    strength * 0.38 + recency * 20.0
-                val downNow = originalRole == LevelRole.SUPPORT && candles.size >= 2 &&
-                    candles[candles.lastIndex - 1].close < lower && current.close < lower
-                val upNow = originalRole == LevelRole.RESISTANCE && candles.size >= 2 &&
-                    candles[candles.lastIndex - 1].close > upper && current.close > upper
-                Zone(center, unique.size, unique.count { it.rejection }, strength, lower, upper,
-                    rank, role, downNow, upNow)
+
+                val lastTwo = candles.takeLast(2)
+                val brokeDown = originalRole == LevelRole.SUPPORT &&
+                    lastTwo.size == 2 &&
+                    lastTwo.all { it.close < lower - tolerance * 0.15 }
+                val brokeUp = originalRole == LevelRole.RESISTANCE &&
+                    lastTwo.size == 2 &&
+                    lastTwo.all { it.close > upper + tolerance * 0.15 }
+
+                val role = when {
+                    brokeDown -> LevelRole.RESISTANCE
+                    brokeUp -> LevelRole.SUPPORT
+                    else -> originalRole
+                }
+
+                val recency = unique.maxOf { it.index }.toDouble() /
+                    (candles.size - 1).coerceAtLeast(1)
+                val touchScore = (unique.size * 12).coerceAtMost(36)
+                val rejectionScore = (effectiveRejections * 12).coerceAtMost(36)
+                val spacingScore = if (unique.size >= 3) 12 else 6
+                val recencyScore = (recency * 16).toInt()
+                val strength = (touchScore + rejectionScore +
+                    spacingScore + recencyScore).coerceIn(0, 100)
+
+                // A level with no proven rejection is not promoted as strong.
+                if (effectiveRejections == 0 || strength < 48) return@mapNotNull null
+
+                val distanceScore = 100.0 /
+                    (1.0 + abs(current.close - center) / (averageRange * 2.0))
+                val rank = strength * 0.72 + distanceScore * 0.28
+
+                Zone(
+                    center, unique.size, effectiveRejections, strength,
+                    lower, upper, rank, role, brokeDown, brokeUp
+                )
             }
         }
 
-        val all = buildZones(lows, LevelRole.SUPPORT) + buildZones(highs, LevelRole.RESISTANCE)
+        val all = buildZones(lows, LevelRole.SUPPORT) +
+            buildZones(highs, LevelRole.RESISTANCE)
 
-        // A single M1 candle must not create two separate displayed levels from its
-        // high/low reactions. Keep the stronger zone and enforce a global price gap
-        // across BOTH support and resistance candidates.
-        val minimumLevelGap = averageRange * 1.15
+        // Suppress duplicate bands, but do not let one level erase another
+        // genuinely separate reaction zone.
+        val minimumLevelGap = averageRange * 0.70
         val separated = mutableListOf<Zone>()
         for (candidate in all.sortedByDescending { it.rank }) {
-            val isDuplicateOfNearbyZone = separated.any {
-                abs(candidate.price - it.price) < minimumLevelGap
+            if (separated.none { abs(candidate.price - it.price) < minimumLevelGap }) {
+                separated += candidate
             }
-            if (!isDuplicateOfNearbyZone) separated += candidate
         }
 
-        val supports = separated.filter {
-            it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance
-        }.take(maximumLevelsPerSide).sortedByDescending { it.price }
-        val resistances = separated.filter {
-            it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance
-        }.take(maximumLevelsPerSide).sortedBy { it.price }
+        val supports = separated
+            .filter { it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance }
+            .sortedByDescending { it.price }
+            .take(maximumLevelsPerSide)
+
+        val resistances = separated
+            .filter { it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance }
+            .sortedBy { it.price }
+            .take(maximumLevelsPerSide)
+
         val support = supports.minByOrNull { abs(current.close - it.price) }
         val resistance = resistances.minByOrNull { abs(current.close - it.price) }
-        val supportNear = support != null && (
-            (current.close >= support.price - tolerance && current.close - support.price <= averageRange * 0.90) ||
-            (current.low <= support.upper + tolerance * 0.20 && current.close >= support.lower - tolerance))
-        val resistanceNear = resistance != null && (
-            (current.close <= resistance.price + tolerance && resistance.price - current.close <= averageRange * 0.90) ||
-            (current.high >= resistance.lower - tolerance * 0.20 && current.close <= resistance.upper + tolerance))
-        val supportReject = support != null && support.touches >= 3 && support.rejections >= 2 &&
-            support.strength >= 55 && supportNear && current.low <= support.upper + tolerance * 0.20 &&
-            current.close > support.price + tolerance * 0.12 && current.bullish &&
-            current.closeLocation >= 0.62 && current.lowerWick >= current.body * 0.25
-        val resistanceReject = resistance != null && resistance.touches >= 3 && resistance.rejections >= 2 &&
-            resistance.strength >= 55 && resistanceNear && current.high >= resistance.lower - tolerance * 0.20 &&
-            current.close < resistance.price - tolerance * 0.12 && current.bearish &&
-            current.closeLocation <= 0.38 && current.upperWick >= current.body * 0.25
+
+        val supportNear = support != null &&
+            ((current.close >= support.lower - tolerance &&
+                current.close - support.price <= averageRange * 1.10) ||
+                (current.low <= support.upper + tolerance * 0.20 &&
+                    current.close >= support.lower - tolerance))
+
+        val resistanceNear = resistance != null &&
+            ((current.close <= resistance.upper + tolerance &&
+                resistance.price - current.close <= averageRange * 1.10) ||
+                (current.high >= resistance.lower - tolerance * 0.20 &&
+                    current.close <= resistance.upper + tolerance))
+
+        val supportReject = support != null && supportNear &&
+            support.touches >= 2 && support.rejections >= 1 &&
+            current.low <= support.upper + tolerance * 0.20 &&
+            current.close > support.price + tolerance * 0.10 &&
+            current.bullish && current.closeLocation >= 0.62
+
+        val resistanceReject = resistance != null && resistanceNear &&
+            resistance.touches >= 2 && resistance.rejections >= 1 &&
+            current.high >= resistance.lower - tolerance * 0.20 &&
+            current.close < resistance.price - tolerance * 0.10 &&
+            current.bearish && current.closeLocation <= 0.38
+
         val supportBreak = all.any { it.brokeDownNow }
         val resistanceBreak = all.any { it.brokeUpNow }
+
         val warning = when {
             supportReject -> "STRONG SUPPORT REJECTION • POSSIBLE CALL"
             resistanceReject -> "STRONG RESISTANCE REJECTION • POSSIBLE PUT"
             supportBreak -> "SUPPORT BROKEN • ROLE REVERSED TO RESISTANCE"
             resistanceBreak -> "RESISTANCE BROKEN • ROLE REVERSED TO SUPPORT"
-            supportNear -> "SUPPORT ZONE • ${support?.touches ?: 0} TOUCHES • WAIT FOR REJECTION OR BREAK"
-            resistanceNear -> "RESISTANCE ZONE • ${resistance?.touches ?: 0} TOUCHES • WAIT FOR REJECTION OR BREAK"
-            else -> "MULTIPLE SUPPORT/RESISTANCE LEVELS SCANNED"
+            supportNear -> "STRONG SUPPORT ZONE • ${support?.touches ?: 0} DISTINCT TOUCHES • WAIT"
+            resistanceNear -> "STRONG RESISTANCE ZONE • ${resistance?.touches ?: 0} DISTINCT TOUCHES • WAIT"
+            else -> "NO CONFIRMED STRONG SUPPORT/RESISTANCE NEAR PRICE"
         }
-        fun asPriceZone(z: Zone) = PriceZone(z.upper, z.lower, z.price, z.touches,
-            z.rejections, z.strength, abs(current.close - z.price))
+
+        fun asPriceZone(zone: Zone) = PriceZone(
+            zone.upper, zone.lower, zone.price, zone.touches,
+            zone.rejections, zone.strength, abs(current.close - zone.price)
+        )
+
         return PriceLevelSnapshot(
-            supportPrice = support?.price, resistancePrice = resistance?.price,
-            supportStrength = support?.strength ?: 0, resistanceStrength = resistance?.strength ?: 0,
-            supportTouches = support?.touches ?: 0, resistanceTouches = resistance?.touches ?: 0,
-            supportNear = supportNear && (support?.strength ?: 0) >= 40,
-            resistanceNear = resistanceNear && (resistance?.strength ?: 0) >= 40,
-            supportRejection = supportReject, resistanceRejection = resistanceReject,
-            supportBreakConfirmed = supportBreak, resistanceBreakConfirmed = resistanceBreak,
-            warning = warning, supportLower = support?.lower, supportUpper = support?.upper,
-            resistanceLower = resistance?.lower, resistanceUpper = resistance?.upper,
-            supportZone = support?.let(::asPriceZone), resistanceZone = resistance?.let(::asPriceZone),
-            supportZones = supports.map(::asPriceZone), resistanceZones = resistances.map(::asPriceZone)
+            supportPrice = support?.price,
+            resistancePrice = resistance?.price,
+            supportStrength = support?.strength ?: 0,
+            resistanceStrength = resistance?.strength ?: 0,
+            supportTouches = support?.touches ?: 0,
+            resistanceTouches = resistance?.touches ?: 0,
+            supportNear = supportNear,
+            resistanceNear = resistanceNear,
+            supportRejection = supportReject,
+            resistanceRejection = resistanceReject,
+            supportBreakConfirmed = supportBreak,
+            resistanceBreakConfirmed = resistanceBreak,
+            warning = warning,
+            supportLower = support?.lower,
+            supportUpper = support?.upper,
+            resistanceLower = resistance?.lower,
+            resistanceUpper = resistance?.upper,
+            supportZone = support?.let(::asPriceZone),
+            resistanceZone = resistance?.let(::asPriceZone),
+            supportZones = supports.map(::asPriceZone),
+            resistanceZones = resistances.map(::asPriceZone)
         )
     }
 }
 
 data class PriceLevelSnapshot(
-    val supportPrice: Double? = null, val resistancePrice: Double? = null,
-    val supportStrength: Int = 0, val resistanceStrength: Int = 0,
-    val supportTouches: Int = 0, val resistanceTouches: Int = 0,
-    val supportNear: Boolean = false, val resistanceNear: Boolean = false,
-    val supportRejection: Boolean = false, val resistanceRejection: Boolean = false,
-    val supportBreakConfirmed: Boolean = false, val resistanceBreakConfirmed: Boolean = false,
+    val supportPrice: Double? = null,
+    val resistancePrice: Double? = null,
+    val supportStrength: Int = 0,
+    val resistanceStrength: Int = 0,
+    val supportTouches: Int = 0,
+    val resistanceTouches: Int = 0,
+    val supportNear: Boolean = false,
+    val resistanceNear: Boolean = false,
+    val supportRejection: Boolean = false,
+    val resistanceRejection: Boolean = false,
+    val supportBreakConfirmed: Boolean = false,
+    val resistanceBreakConfirmed: Boolean = false,
     val warning: String = "NOT ENOUGH CANDLES",
-    val supportLower: Double? = null, val supportUpper: Double? = null,
-    val resistanceLower: Double? = null, val resistanceUpper: Double? = null,
-    val supportZone: PriceZone? = null, val resistanceZone: PriceZone? = null,
+    val supportLower: Double? = null,
+    val supportUpper: Double? = null,
+    val resistanceLower: Double? = null,
+    val resistanceUpper: Double? = null,
+    val supportZone: PriceZone? = null,
+    val resistanceZone: PriceZone? = null,
     val supportZones: List<PriceZone> = emptyList(),
     val resistanceZones: List<PriceZone> = emptyList()
 )
 
 data class PriceZone(
-    val topPrice: Double, val bottomPrice: Double, val centerPrice: Double,
-    val touchCount: Int, val rejectionCount: Int, val strengthScore: Int,
+    val topPrice: Double,
+    val bottomPrice: Double,
+    val centerPrice: Double,
+    val touchCount: Int,
+    val rejectionCount: Int,
+    val strengthScore: Int,
     val distanceFromCurrentPrice: Double
 )
