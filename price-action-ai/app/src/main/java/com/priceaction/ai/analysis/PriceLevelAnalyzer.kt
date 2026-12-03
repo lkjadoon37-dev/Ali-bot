@@ -192,7 +192,29 @@ class PriceLevelAnalyzer(
             supportLower = stableSupport?.lower,
             supportUpper = stableSupport?.upper,
             resistanceLower = stableResistance?.lower,
-            resistanceUpper = stableResistance?.upper
+            resistanceUpper = stableResistance?.upper,
+            supportZone = stableSupport?.let {
+                PriceZone(
+                    topPrice = it.upper,
+                    bottomPrice = it.lower,
+                    centerPrice = it.price,
+                    touchCount = it.touches,
+                    rejectionCount = it.rejections,
+                    strengthScore = it.strength,
+                    distanceFromCurrentPrice = abs(current.close - it.price)
+                )
+            },
+            resistanceZone = stableResistance?.let {
+                PriceZone(
+                    topPrice = it.upper,
+                    bottomPrice = it.lower,
+                    centerPrice = it.price,
+                    touchCount = it.touches,
+                    rejectionCount = it.rejections,
+                    strengthScore = it.strength,
+                    distanceFromCurrentPrice = abs(current.close - it.price)
+                )
+            }
         ).also { previousSnapshot = it }
     }
 
@@ -232,5 +254,19 @@ data class PriceLevelSnapshot(
     val supportLower: Double? = null,
     val supportUpper: Double? = null,
     val resistanceLower: Double? = null,
-    val resistanceUpper: Double? = null
+    val resistanceUpper: Double? = null,
+    val supportZone: PriceZone? = null,
+    val resistanceZone: PriceZone? = null
+)
+
+
+/** Structured S&R zone model exposed to consumers without changing signal rules. */
+data class PriceZone(
+    val topPrice: Double,
+    val bottomPrice: Double,
+    val centerPrice: Double,
+    val touchCount: Int,
+    val rejectionCount: Int,
+    val strengthScore: Int,
+    val distanceFromCurrentPrice: Double
 )
