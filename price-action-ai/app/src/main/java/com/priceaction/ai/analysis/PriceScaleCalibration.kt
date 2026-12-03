@@ -1,19 +1,67 @@
 package com.priceaction.ai.analysis
 
 import com.priceaction.ai.Candle
+import kotlin.math.abs
 
 data class AxisPricePoint(val y: Double, val price: Double)
 
+/**
+ * Price scale fitted from real OCR tick coordinates. The regression-derived chart
+ * bounds remain available as a safe fallback when fewer than two ticks survive.
+ */
 data class PriceScaleCalibration(
     val topPrice: Double,
     val bottomPrice: Double,
-    val roundStep: Double
+    val roundStep: Double,
+    val axisPoints: List<AxisPricePoint> = emptyList(),
+    val chartTopY: Double? = null,
+    val chartBottomY: Double? = null
 ) {
     val isValid: Boolean
-        get() = topPrice > bottomPrice && bottomPrice > 0.0 && roundStep > 0.0
+        get() = topPrice.isFinite() && bottomPrice.isFinite() &&
+            topPrice > bottomPrice && bottomPrice > 0.0 &&
+            roundStep.isFinite() && roundStep > 0.0
+
+    /** Maps a bitmap/view Y coordinate to price using piecewise tick interpolation. */
+    fun priceAtY(y: Double): Double? {
+        if (!isValid || !y.isFinite()) return null
+        val ticks = validTicks()
+        if (ticks.size >= 2) return interpolate(
+            value = y,
+            points = ticks.map { it.y to it.price }
+        )
+        val topY = chartTopY
+        val bottomY = chartBottomY
+        if (topY == null || bottomY == null || !topY.isFinite() ||
+            !bottomY.isFinite() || bottomY <= topY
+        ) return null
+        return topPrice + (y - topY) / (bottomY - topY) * (bottomPrice - topPrice)
+            .takeIf { it.isFinite() }
+    }
+
+    /** Inverse of [priceAtY], using the same tick segments and fallback bounds. */
+    fun yAtPrice(price: Double): Double? {
+        if (!isValid || !price.isFinite()) return null
+        val ticks = validTicks()
+        if (ticks.size >= 2) {
+            val mapped = interpolate(
+                value = price,
+                points = ticks.map { it.price to it.y }
+            )
+            return mapped?.takeIf { it.isFinite() }
+        }
+        val topY = chartTopY
+        val bottomY = chartBottomY
+        if (topY == null || bottomY == null || !topY.isFinite() ||
+            !bottomY.isFinite() || bottomY <= topY
+        ) return null
+        return (topY + (topPrice - price) / (topPrice - bottomPrice) *
+            (bottomY - topY)).takeIf { it.isFinite() }
+    }
 
     fun toRealPrice(c: Candle): Candle {
         require(isValid)
+        // Screen candles are normalized to 1..2 within the detected plot bounds.
         fun map(v: Double) = bottomPrice + (v - 1.0) * (topPrice - bottomPrice)
         val o = map(c.open)
         val h = map(c.high)
@@ -22,11 +70,33 @@ data class PriceScaleCalibration(
         return Candle(o, maxOf(h, o, close), minOf(l, o, close), close, c.startTimeMillis)
     }
 
+    private fun validTicks(): List<AxisPricePoint> =
+        axisPoints.asSequence()
+            .filter { it.y.isFinite() && it.price.isFinite() && it.price > 0.0 }
+            .sortedBy { it.y }
+            .distinctBy { it.y }
+            .toList()
+
+    private fun interpolate(value: Double, points: List<Pair<Double, Double>>): Double? {
+        if (points.size < 2 || !value.isFinite()) return null
+        val sorted = points.sortedBy { it.first }
+        val upperIndex = sorted.indexOfFirst { it.first >= value }
+        val pair = when {
+            upperIndex <= 0 -> sorted[0] to sorted[1]
+            upperIndex < 0 -> sorted[sorted.lastIndex - 1] to sorted.last()
+            else -> sorted[upperIndex - 1] to sorted[upperIndex]
+        }
+        val dx = pair.second.first - pair.first.first
+        if (!dx.isFinite() || abs(dx) < 1e-12) return null
+        val result = pair.first.second +
+            (value - pair.first.first) / dx * (pair.second.second - pair.first.second)
+        return result.takeIf { it.isFinite() }
+    }
+
     companion object {
         /**
-         * Fits a linear price-vs-screen-Y mapping from at least two OCR-read
-         * right-axis labels, then extrapolates the fitted line to chart bounds.
-         * Screen Y increases downward, so valid chart prices must decrease as Y rises.
+         * Fits a linear fallback from at least two OCR ticks, while retaining the
+         * original tick coordinates for piecewise interpolation across scale changes.
          */
         fun fromAxisLabels(
             points: List<AxisPricePoint>,
@@ -34,9 +104,12 @@ data class PriceScaleCalibration(
             chartBottomY: Double,
             roundStep: Double
         ): PriceScaleCalibration? {
-            val usable = points.filter { it.y.isFinite() && it.price.isFinite() && it.price > 0.0 }
-                .distinctBy { it.y }
-            if (usable.size < 2 || chartBottomY <= chartTopY || roundStep <= 0.0) return null
+            val usable = points.filter {
+                it.y.isFinite() && it.price.isFinite() && it.price > 0.0
+            }.distinctBy { it.y }.sortedBy { it.y }
+            if (usable.size < 2 || !chartTopY.isFinite() || !chartBottomY.isFinite() ||
+                chartBottomY <= chartTopY || !roundStep.isFinite() || roundStep <= 0.0
+            ) return null
 
             val meanY = usable.map { it.y }.average()
             val meanPrice = usable.map { it.price }.average()
@@ -48,7 +121,14 @@ data class PriceScaleCalibration(
             val intercept = meanPrice - slope * meanY
             val top = intercept + slope * chartTopY
             val bottom = intercept + slope * chartBottomY
-            return PriceScaleCalibration(top, bottom, roundStep).takeIf { it.isValid }
+            return PriceScaleCalibration(
+                topPrice = top,
+                bottomPrice = bottom,
+                roundStep = roundStep,
+                axisPoints = usable,
+                chartTopY = chartTopY,
+                chartBottomY = chartBottomY
+            ).takeIf { it.isValid }
         }
     }
 }
