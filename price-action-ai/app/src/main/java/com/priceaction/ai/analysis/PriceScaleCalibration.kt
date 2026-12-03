@@ -35,8 +35,8 @@ data class PriceScaleCalibration(
         if (topY == null || bottomY == null || !topY.isFinite() ||
             !bottomY.isFinite() || bottomY <= topY
         ) return null
-        return topPrice + (y - topY) / (bottomY - topY) * (bottomPrice - topPrice)
-            .takeIf { it.isFinite() }
+        return (topPrice + (y - topY) / (bottomY - topY) *
+            (bottomPrice - topPrice)).takeIf { it.isFinite() }
     }
 
     /** Inverse of [priceAtY], using the same tick segments and fallback bounds. */
@@ -82,8 +82,8 @@ data class PriceScaleCalibration(
         val sorted = points.sortedBy { it.first }
         val upperIndex = sorted.indexOfFirst { it.first >= value }
         val pair = when {
-            upperIndex <= 0 -> sorted[0] to sorted[1]
             upperIndex < 0 -> sorted[sorted.lastIndex - 1] to sorted.last()
+            upperIndex == 0 -> sorted[0] to sorted[1]
             else -> sorted[upperIndex - 1] to sorted[upperIndex]
         }
         val dx = pair.second.first - pair.first.first
