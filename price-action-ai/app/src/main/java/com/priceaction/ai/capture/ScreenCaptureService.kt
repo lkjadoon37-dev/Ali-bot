@@ -27,6 +27,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.priceaction.ai.analysis.PriceActionEngine
+import com.priceaction.ai.analysis.PriceLevelAnalyzer
 import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.AxisPricePoint
 
@@ -37,6 +38,7 @@ class ScreenCaptureService : Service() {
     private var thread: HandlerThread? = null
     private var lastDeviceMinute = -1L
     private var hudView: TextView? = null
+    private var levelOverlay: SupportResistanceOverlayView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sampler = ScreenCandleSampler()
     private val engine = PriceActionEngine()
@@ -52,6 +54,7 @@ class ScreenCaptureService : Service() {
         createChannel()
         startForeground(71, notification("Screen analysis is active"))
         createHud()
+        createLevelOverlay()
         val code = intent?.getIntExtra("resultCode", 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
             intent?.getParcelableExtra("resultData", Intent::class.java)
@@ -193,6 +196,22 @@ class ScreenCaptureService : Service() {
                             } else rawHistory
 
                             val signal = engine.analyze(closed, history, calibration != null)
+                            // Zones are recomputed once per newly closed M1 candle, never per frame.
+                            val zones = PriceLevelAnalyzer().analyze(history + closed)
+                            mainHandler.post {
+                                if (calibration != null) {
+                                    levelOverlay?.update(zones, calibration.topPrice, calibration.bottomPrice)
+                                } else {
+                                    levelOverlay?.clear()
+                                }
+                            }
+                            prefs.edit()
+                                .putString("supportZoneLower", zones.supportLower?.toString() ?: "")
+                                .putString("supportZoneUpper", zones.supportUpper?.toString() ?: "")
+                                .putString("resistanceZoneLower", zones.resistanceLower?.toString() ?: "")
+                                .putString("resistanceZoneUpper", zones.resistanceUpper?.toString() ?: "")
+                                .putString("supportZoneWarning", zones.warning)
+                                .apply()
                             prefs.edit()
                                 .putString("direction", signal.direction.name)
                                 .putInt("confidence", signal.confidence)
@@ -285,6 +304,30 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    private fun createLevelOverlay() {
+        if (Build.VERSION.SDK_INT < 26 || !android.provider.Settings.canDrawOverlays(this)) return
+        mainHandler.post {
+            if (levelOverlay != null) return@post
+            val view = SupportResistanceOverlayView(this)
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+            }
+            runCatching {
+                (getSystemService(WINDOW_SERVICE) as WindowManager).addView(view, params)
+                levelOverlay = view
+            }
+        }
+    }
+
     private fun updateHud(value: String) {
         mainHandler.post { hudView?.text = "PRICE ACTION AI  •  $value" }
     }
@@ -297,6 +340,10 @@ class ScreenCaptureService : Service() {
                 }
             }
             hudView = null
+            levelOverlay?.let { overlay ->
+                runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(overlay) }
+            }
+            levelOverlay = null
         }
         reader?.setOnImageAvailableListener(null, null)
         display?.release()
