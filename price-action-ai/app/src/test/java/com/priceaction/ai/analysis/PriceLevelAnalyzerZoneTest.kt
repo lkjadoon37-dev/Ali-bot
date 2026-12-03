@@ -22,6 +22,9 @@ class PriceLevelAnalyzerZoneTest {
         assertNotNull(result.supportUpper)
         assertTrue(result.supportLower!! < result.supportPrice!!)
         assertTrue(result.supportUpper!! > result.supportPrice!!)
+        assertNotNull(result.supportZone)
+        assertTrue(result.supportZone!!.touchCount >= 2)
+        assertTrue(result.supportZone!!.distanceFromCurrentPrice >= 0.0)
     }
 
     @Test fun twoSwingTouchesCreateAClusteredResistanceZone() {
@@ -40,5 +43,8 @@ class PriceLevelAnalyzerZoneTest {
         assertNotNull(result.resistanceUpper)
         assertTrue(result.resistanceLower!! < result.resistancePrice!!)
         assertTrue(result.resistanceUpper!! > result.resistancePrice!!)
+        assertNotNull(result.resistanceZone)
+        assertTrue(result.resistanceZone!!.touchCount >= 2)
+        assertTrue(result.resistanceZone!!.distanceFromCurrentPrice >= 0.0)
     }
 }
