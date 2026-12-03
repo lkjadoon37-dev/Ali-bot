@@ -127,12 +127,8 @@ class PriceActionEngine(
 
         // Strong swing levels from up to 80 closed candles.
         val levels=PriceLevelAnalyzer().analyze(previous+current)
-        val supportNear=levels.supportNear&&!levels.supportBreakConfirmed
-        val resistanceNear=levels.resistanceNear&&!levels.resistanceBreakConfirmed
         val bullishLevelSetup=levels.supportRejection
         val bearishLevelSetup=levels.resistanceRejection
-        val supportRiskZone=supportNear&&!bullishLevelSetup
-        val resistanceRiskZone=resistanceNear&&!bearishLevelSetup
         if(levels.supportPrice!=null&&priceScaleCalibrated)reasons+="Support ${"%.6f".format(java.util.Locale.US,levels.supportPrice)} • strength ${levels.supportStrength}/100 • ${levels.supportTouches} swing tests" else if(levels.supportPrice!=null)reasons+="Support zone detected in chart-relative coordinates; calibrate price scale to show exact price"
         if(levels.resistancePrice!=null&&priceScaleCalibrated)reasons+="Resistance ${"%.6f".format(java.util.Locale.US,levels.resistancePrice)} • strength ${levels.resistanceStrength}/100 • ${levels.resistanceTouches} swing tests" else if(levels.resistancePrice!=null)reasons+="Resistance zone detected in chart-relative coordinates; calibrate price scale to show exact price"
         if(levels.supportNear)reasons+="SUPPORT WARNING: avoid PUT until a confirmed close breaks support"
@@ -152,11 +148,10 @@ class PriceActionEngine(
             bullishLevelSetup -> Direction.CALL
             bearishLevelSetup -> Direction.PUT
             hasUnconfirmedReversal -> Direction.WAIT
-            supportRiskZone || resistanceRiskZone -> Direction.WAIT
             strongBullMomentum && difference >= 20.0 -> Direction.CALL
             strongBearMomentum && difference <= -20.0 -> Direction.PUT
             difference >= 30.0 && bull >= 38.0 -> Direction.CALL
-            difference <= -30.0 && bear >= 38.0 && !supportRiskZone -> Direction.PUT
+            difference <= -30.0 && bear >= 38.0 -> Direction.PUT
             else -> Direction.WAIT
         }
         // Confidence is a rule-strength estimate, not a measured win probability.

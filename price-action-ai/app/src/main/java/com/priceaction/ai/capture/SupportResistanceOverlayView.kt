@@ -62,7 +62,8 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             center: Double?,
             support: Boolean,
             touches: Int,
-            strength: Int
+            strength: Int,
+            levelLabel: String
         ) {
             if (lower == null || upper == null || center == null ||
                 !lower.isFinite() || !upper.isFinite() || !center.isFinite() || lower > upper
@@ -81,17 +82,31 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             if (centerY != null && centerY >= top && centerY <= bottom) {
                 linePaint.color = color
                 canvas.drawLine(left, centerY, right, centerY, linePaint)
-                val label = (if (support) "S" else "R") + "  " + touches + "T  " + strength
+                val label = levelLabel + "  " + touches + "T  " + strength
                 textPaint.color = color
                 val labelY = (centerY - 8f).coerceIn(top + 26f, bottom - 8f)
                 canvas.drawText(label, left + 10f, labelY, textPaint)
             }
         }
 
-        drawZone(snapshot.supportLower, snapshot.supportUpper, snapshot.supportPrice,
-            true, snapshot.supportTouches, snapshot.supportStrength)
-        drawZone(snapshot.resistanceLower, snapshot.resistanceUpper, snapshot.resistancePrice,
-            false, snapshot.resistanceTouches, snapshot.resistanceStrength)
+        if (snapshot.supportZones.isNotEmpty()) {
+            snapshot.supportZones.forEachIndexed { index, zone ->
+                drawZone(zone.bottomPrice, zone.topPrice, zone.centerPrice,
+                    true, zone.touchCount, zone.strengthScore, "S${index + 1}")
+            }
+        } else {
+            drawZone(snapshot.supportLower, snapshot.supportUpper, snapshot.supportPrice,
+                true, snapshot.supportTouches, snapshot.supportStrength, "S1")
+        }
+        if (snapshot.resistanceZones.isNotEmpty()) {
+            snapshot.resistanceZones.forEachIndexed { index, zone ->
+                drawZone(zone.bottomPrice, zone.topPrice, zone.centerPrice,
+                    false, zone.touchCount, zone.strengthScore, "R${index + 1}")
+            }
+        } else {
+            drawZone(snapshot.resistanceLower, snapshot.resistanceUpper, snapshot.resistancePrice,
+                false, snapshot.resistanceTouches, snapshot.resistanceStrength, "R1")
+        }
         canvas.restoreToCount(save)
     }
 
