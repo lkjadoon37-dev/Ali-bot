@@ -6,8 +6,9 @@ import kotlin.math.abs
 data class AxisPricePoint(val y: Double, val price: Double)
 
 /**
- * Price scale fitted from real OCR tick coordinates. The regression-derived chart
- * bounds remain available as a safe fallback when fewer than two ticks survive.
+ * Price scale fitted from real OCR tick coordinates. Candle conversion and
+ * overlay mapping share the same piecewise tick interpolation whenever ticks
+ * are available, preventing candle/overlay drift on uneven OCR measurements.
  */
 data class PriceScaleCalibration(
     val topPrice: Double,
@@ -61,8 +62,24 @@ data class PriceScaleCalibration(
 
     fun toRealPrice(c: Candle): Candle {
         require(isValid)
-        // Screen candles are normalized to 1..2 within the detected plot bounds.
-        fun map(v: Double) = bottomPrice + (v - 1.0) * (topPrice - bottomPrice)
+        // Screen candles are normalized to 1..2. Convert that normalized
+        // coordinate back to bitmap Y, then use the exact same OCR tick mapping
+        // that the overlay uses. Keep the previous linear conversion as fallback.
+        val linearMap: (Double) -> Double = { value ->
+            bottomPrice + (value - 1.0) * (topPrice - bottomPrice)
+        }
+        val topY = chartTopY
+        val bottomY = chartBottomY
+        val canUseTickMapping = validTicks().size >= 2 &&
+            topY != null && bottomY != null &&
+            topY.isFinite() && bottomY.isFinite() && bottomY > topY
+        fun map(value: Double): Double {
+            if (canUseTickMapping) {
+                val y = topY!! + (2.0 - value) * (bottomY!! - topY)
+                return priceAtY(y) ?: linearMap(value)
+            }
+            return linearMap(value)
+        }
         val o = map(c.open)
         val h = map(c.high)
         val l = map(c.low)
