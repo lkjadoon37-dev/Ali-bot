@@ -70,12 +70,11 @@ data class PriceScaleCalibration(
         }
         val topY = chartTopY
         val bottomY = chartBottomY
-        val canUseTickMapping = validTicks().size >= 2 &&
-            topY != null && bottomY != null &&
-            topY.isFinite() && bottomY.isFinite() && bottomY > topY
         fun map(value: Double): Double {
-            if (canUseTickMapping) {
-                val y = topY!! + (2.0 - value) * (bottomY!! - topY)
+            if (validTicks().size >= 2 && topY != null && bottomY != null &&
+                topY.isFinite() && bottomY.isFinite() && bottomY > topY
+            ) {
+                val y = topY + (2.0 - value) * (bottomY - topY)
                 return priceAtY(y) ?: linearMap(value)
             }
             return linearMap(value)
