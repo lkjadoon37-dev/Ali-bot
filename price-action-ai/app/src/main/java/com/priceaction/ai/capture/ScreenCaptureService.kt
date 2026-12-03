@@ -42,6 +42,8 @@ class ScreenCaptureService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sampler = ScreenCandleSampler()
     private val engine = PriceActionEngine()
+    // Reused across completed M1 candles so the overlay can apply zone hysteresis.
+    private val levelAnalyzer = PriceLevelAnalyzer()
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastOcrAttemptMs = 0L
     @Volatile private var ocrInProgress = false
@@ -197,7 +199,7 @@ class ScreenCaptureService : Service() {
 
                             val signal = engine.analyze(closed, history, calibration != null)
                             // Zones are recomputed once per newly closed M1 candle, never per frame.
-                            val zones = PriceLevelAnalyzer().analyze(history + closed)
+                            val zones = levelAnalyzer.analyze(history + closed)
                             mainHandler.post {
                                 if (calibration != null) {
                                     levelOverlay?.update(zones, calibration.topPrice, calibration.bottomPrice)
