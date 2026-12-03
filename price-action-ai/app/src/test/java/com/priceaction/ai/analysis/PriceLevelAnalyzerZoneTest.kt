@@ -1,6 +1,7 @@
 package com.priceaction.ai.analysis
 
 import com.priceaction.ai.Candle
+import kotlin.math.abs
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,6 +26,8 @@ class PriceLevelAnalyzerZoneTest {
         assertNotNull(result.supportZone)
         assertTrue(result.supportZone!!.touchCount >= 2)
         assertTrue(result.supportZone!!.distanceFromCurrentPrice >= 0.0)
+        assertTrue(abs(result.supportZone!!.bottomPrice - result.supportZone!!.centerPrice) < 1e-8)
+        assertTrue(result.supportZone!!.topPrice > result.supportZone!!.centerPrice)
     }
 
     @Test fun twoSwingTouchesCreateAClusteredResistanceZone() {
@@ -46,5 +49,7 @@ class PriceLevelAnalyzerZoneTest {
         assertNotNull(result.resistanceZone)
         assertTrue(result.resistanceZone!!.touchCount >= 2)
         assertTrue(result.resistanceZone!!.distanceFromCurrentPrice >= 0.0)
+        assertTrue(abs(result.resistanceZone!!.topPrice - result.resistanceZone!!.centerPrice) < 1e-8)
+        assertTrue(result.resistanceZone!!.bottomPrice < result.resistanceZone!!.centerPrice)
     }
 }
