@@ -15,7 +15,10 @@ class PriceLevelAnalyzer(
     private val minimumTouches: Int = 2,
     private val maximumLevelsPerSide: Int = 8
 ) {
-    private data class Reaction(val index: Int, val price: Double, val weight: Int, val rejection: Boolean)
+    private data class Reaction(
+        val index: Int, val price: Double, val weight: Int, val rejection: Boolean,
+        val zoneLower: Double, val zoneUpper: Double
+    )
     private enum class LevelRole { SUPPORT, RESISTANCE }
     private data class Zone(
         val price: Double, val touches: Int, val rejections: Int, val strength: Int,
@@ -49,9 +52,15 @@ class PriceLevelAnalyzer(
             val swingLow = l2 != null && l1 != null && r1 != null && r2 != null &&
                 c.low <= minOf(l2.low, l1.low) && c.low < minOf(r1.low, r2.low)
             if ((swingHigh || bearReject || sharpBear) && candles[i - 1].close < c.high - tolerance * 0.05)
-                highs += Reaction(i, c.high, if (bearReject) 3 else if (sharpBear) 2 else 1, bearReject || sharpBear)
+                highs += Reaction(
+                    i, c.high, if (bearReject) 3 else if (sharpBear) 2 else 1,
+                    bearReject || sharpBear, minOf(c.open, c.close), c.high
+                )
             if ((swingLow || bullReject || sharpBull) && candles[i - 1].close > c.low + tolerance * 0.05)
-                lows += Reaction(i, c.low, if (bullReject) 3 else if (sharpBull) 2 else 1, bullReject || sharpBull)
+                lows += Reaction(
+                    i, c.low, if (bullReject) 3 else if (sharpBull) 2 else 1,
+                    bullReject || sharpBull, c.low, maxOf(c.open, c.close)
+                )
         }
 
         fun buildZones(points: List<Reaction>, originalRole: LevelRole): List<Zone> {
@@ -72,8 +81,17 @@ class PriceLevelAnalyzer(
                 if (unique.size < minimumTouches) return@mapNotNull null
                 val weight = unique.sumOf { it.weight }.coerceAtLeast(1)
                 val center = unique.sumOf { it.price * it.weight } / weight
-                val lower = center - tolerance * 0.60
-                val upper = center + tolerance * 0.60
+                // Build a real horizontal band from the reaction candles:
+                // support spans lower-wick tip to the lower body edge; resistance
+                // spans the upper body edge to the upper-wick tip. Average boundaries
+                // across distinct touches, then cap excessive width.
+                val rawLower = unique.sumOf { it.zoneLower * it.weight } / weight
+                val rawUpper = unique.sumOf { it.zoneUpper * it.weight } / weight
+                val halfWidthLimit = averageRange * 0.55
+                val lower = maxOf(rawLower, center - halfWidthLimit, center - tolerance * 0.25)
+                val upper = minOf(rawUpper, center + halfWidthLimit).let {
+                    maxOf(it, center + tolerance * 0.25)
+                }
 
                 // Track the most recent confirmed breakout direction after the first touch.
                 var above = 0; var below = 0; var lastBreak: LevelRole? = null
