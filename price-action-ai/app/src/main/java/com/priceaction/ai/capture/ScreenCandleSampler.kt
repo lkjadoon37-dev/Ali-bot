@@ -22,6 +22,11 @@ class ScreenCandleSampler(
     @Volatile var plotBounds: ScreenPlotBounds? = null
         private set
 
+    /** Clear old geometry before a new pair/zoom analysis so stale bounds are never reused. */
+    fun clearPlotBounds() {
+        plotBounds = null
+    }
+
     /**
      * Updates the S&R sampling rectangle from OCR-detected price-axis tick geometry.
      * Invalid/partial detections are ignored, preserving the last safe bounds.
