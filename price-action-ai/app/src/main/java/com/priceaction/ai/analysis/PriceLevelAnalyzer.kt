@@ -15,7 +15,7 @@ import kotlin.math.min
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
     private val toleranceRangeFactor: Double = 0.22,
-    private val minimumTouches: Int = 2,
+    private val minimumTouches: Int = 1,
     private val maximumLevelsPerSide: Int = 4
 ) {
     private data class Reaction(
@@ -184,15 +184,15 @@ class PriceLevelAnalyzer(
 
                 val recency = unique.maxOf { it.index }.toDouble() /
                     (candles.size - 1).coerceAtLeast(1)
-                val touchScore = (unique.size * 12).coerceAtMost(36)
+                val touchScore = if (unique.size == 1) 24 else (unique.size * 12).coerceAtMost(36)
                 val rejectionScore = (effectiveRejections * 12).coerceAtMost(36)
-                val spacingScore = if (unique.size >= 3) 12 else 6
+                val spacingScore = when { unique.size >= 3 -> 12; unique.size == 2 -> 6; else -> 4 }
                 val recencyScore = (recency * 16).toInt()
                 val strength = (touchScore + rejectionScore +
                     spacingScore + recencyScore).coerceIn(0, 100)
 
                 // A level with no proven rejection is not promoted as strong.
-                if (effectiveRejections == 0 || strength < 48) return@mapNotNull null
+                if (strength < 32) return@mapNotNull null
 
                 val distanceScore = 100.0 /
                     (1.0 + abs(current.close - center) / (averageRange * 2.0))
