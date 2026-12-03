@@ -66,22 +66,23 @@ internal class FastPriceMonitor {
         var bestScore = 0
         var y = bounds.top.coerceAtLeast(0)
         val maxY = bounds.bottom.coerceAtMost(bitmap.height)
+        if (y % 2 != 0) y++
         while (y < maxY) {
             if (rowCounts[y] >= threshold) {
                 val start = y
                 var score = 0
                 while (y < maxY && rowCounts[y] >= threshold / 2) {
                     score += rowCounts[y]
-                    y++
+                    y += 2
                 }
-                val end = y - 1
+                val end = y - 2
                 if (end - start >= 2 && score > bestScore) {
                     bestStart = start
                     bestEnd = end
                     bestScore = score
                 }
             } else {
-                y++
+                y += 2
             }
         }
 
