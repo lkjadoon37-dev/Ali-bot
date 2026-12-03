@@ -1,0 +1,44 @@
+package com.priceaction.ai.analysis
+
+import com.priceaction.ai.Candle
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PriceLevelAnalyzerZoneTest {
+    @Test fun twoSwingTouchesCreateAClusteredSupportZone() {
+        val candles = mutableListOf<Candle>()
+        repeat(18) { index ->
+            candles += if (index == 4 || index == 10) {
+                Candle(1.0010, 1.0016, 1.0000, 1.0015)
+            } else {
+                Candle(1.0012, 1.0020, 1.0008, 1.0016)
+            }
+        }
+        val result = PriceLevelAnalyzer().analyze(candles)
+        assertNotNull(result.supportPrice)
+        assertTrue(result.supportTouches >= 2)
+        assertNotNull(result.supportLower)
+        assertNotNull(result.supportUpper)
+        assertTrue(result.supportLower!! < result.supportPrice!!)
+        assertTrue(result.supportUpper!! > result.supportPrice!!)
+    }
+
+    @Test fun twoSwingTouchesCreateAClusteredResistanceZone() {
+        val candles = mutableListOf<Candle>()
+        repeat(18) { index ->
+            candles += if (index == 4 || index == 10) {
+                Candle(1.0010, 1.0030, 1.0008, 1.0009)
+            } else {
+                Candle(1.0008, 1.0020, 1.0000, 1.0012)
+            }
+        }
+        val result = PriceLevelAnalyzer().analyze(candles)
+        assertNotNull(result.resistancePrice)
+        assertTrue(result.resistanceTouches >= 2)
+        assertNotNull(result.resistanceLower)
+        assertNotNull(result.resistanceUpper)
+        assertTrue(result.resistanceLower!! < result.resistancePrice!!)
+        assertTrue(result.resistanceUpper!! > result.resistancePrice!!)
+    }
+}
