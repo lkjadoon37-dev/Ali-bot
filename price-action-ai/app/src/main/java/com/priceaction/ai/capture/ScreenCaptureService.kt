@@ -342,7 +342,7 @@ class ScreenCaptureService : Service() {
                                         .putInt("resistanceStrength", signal.resistanceStrength)
                                         .putInt("supportTouches", signal.supportTouches)
                                         .putInt("resistanceTouches", signal.resistanceTouches)
-                                        .putString("levelWarning", signal.levelWarning)
+                                        .putString("levelWarning", if (realPriceCalibration) signal.levelWarning else zones.warning + " • CHART-RELATIVE OVERLAY")
                                         .putLong(
                                             "lastSignalMinute",
                                             System.currentTimeMillis() / 60000L
