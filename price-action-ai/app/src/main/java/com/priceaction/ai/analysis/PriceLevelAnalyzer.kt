@@ -64,7 +64,13 @@ class PriceLevelAnalyzer(
             val swingLow = left != null && left1 != null && right1 != null && right2 != null &&
                 c.low <= minOf(left.low, left1.low) && c.low < minOf(right1.low, right2.low)
 
-            if (swingHigh || bearReject || sharpBear) {
+            // Direction matters: a support reaction must be approached from above;
+            // a resistance reaction must be approached from below.
+            val previousClose = candles[i - 1].close
+            val approachedFromAbove = previousClose > c.low + tolerance * 0.05
+            val approachedFromBelow = previousClose < c.high - tolerance * 0.05
+
+            if ((swingHigh || bearReject || sharpBear) && approachedFromBelow) {
                 val weight = when {
                     bearReject -> 3
                     sharpBear -> 2
@@ -72,7 +78,7 @@ class PriceLevelAnalyzer(
                 }
                 highs += Reaction(i, c.high, weight, bearReject || sharpBear)
             }
-            if (swingLow || bullReject || sharpBull) {
+            if ((swingLow || bullReject || sharpBull) && approachedFromAbove) {
                 val weight = when {
                     bullReject -> 3
                     sharpBull -> 2
@@ -82,10 +88,36 @@ class PriceLevelAnalyzer(
             }
         }
 
-        fun buildZones(points: List<Reaction>): List<Zone> {
+        fun buildZones(points: List<Reaction>, isSupport: Boolean): List<Zone> {
+            // A confirmed two-close break changes the level's role. Keep a historical
+            // touch in its old role only if the latest confirmed direction still agrees.
+            val roleValidPoints = points.filter { reaction ->
+                var roleStillValid = true
+                var closesBeyond = 0
+                for (j in reaction.index + 1..candles.lastIndex) {
+                    val beyond = if (isSupport) {
+                        candles[j].close < reaction.price - tolerance * 0.60
+                    } else {
+                        candles[j].close > reaction.price + tolerance * 0.60
+                    }
+                    if (beyond) {
+                        closesBeyond++
+                        if (closesBeyond >= 2) roleStillValid = false
+                    } else {
+                        val reclaimed = if (isSupport) {
+                            candles[j].close > reaction.price + tolerance * 0.60
+                        } else {
+                            candles[j].close < reaction.price - tolerance * 0.60
+                        }
+                        if (reclaimed) roleStillValid = true
+                        closesBeyond = 0
+                    }
+                }
+                roleStillValid
+            }
             // Cluster around a running centre (not the previous point) to avoid chain merging.
             val clusters = mutableListOf<MutableList<Reaction>>()
-            for (point in points.sortedBy { it.price }) {
+            for (point in roleValidPoints.sortedBy { it.price }) {
                 val cluster = clusters.lastOrNull()
                 val center = cluster?.let { group ->
                     group.sumOf { it.price * it.rejectionWeight } /
@@ -125,10 +157,10 @@ class PriceLevelAnalyzer(
             }
         }
 
-        val support = buildZones(lows)
+        val support = buildZones(lows, isSupport = true)
             .filter { it.price <= current.close + tolerance }
             .maxByOrNull { it.rank }
-        val resistance = buildZones(highs)
+        val resistance = buildZones(highs, isSupport = false)
             .filter { it.price >= current.close - tolerance }
             .maxByOrNull { it.rank }
 
