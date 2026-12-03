@@ -161,7 +161,10 @@ class ScreenCaptureService : Service() {
                                 )
                                 val roundStep = calibrationPrefs
                                     .getString("calibration_step", "0.005")
-                                    ?.toDoubleOrNull() ?: 0.005
+                                    ?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.005
+
+                                // A new full scan must never reuse the previous pair/zoom geometry.
+                                sampler.clearPlotBounds()
                                 val detectedTop = axisPoints.minOfOrNull { it.y }
                                 val detectedBottom = axisPoints.maxOfOrNull { it.y }
                                 val axisLeft = axisLabels.minOfOrNull { it.second }
@@ -180,6 +183,19 @@ class ScreenCaptureService : Service() {
                                     )
                                 }
 
+                                // If OCR cannot read the price axis, still establish the
+                                // chart plot rectangle using safe chart-relative defaults.
+                                if (sampler.plotBounds == null) {
+                                    sampler.updatePlotBounds(
+                                        left = (analysisBitmap.width * DEFAULT_PLOT_LEFT_FRACTION).toInt(),
+                                        top = (analysisBitmap.height * DEFAULT_PLOT_TOP_FRACTION).toInt(),
+                                        right = (analysisBitmap.width * DEFAULT_PLOT_RIGHT_FRACTION).toInt(),
+                                        bottom = (analysisBitmap.height * DEFAULT_PLOT_BOTTOM_FRACTION).toInt(),
+                                        width = analysisBitmap.width,
+                                        height = analysisBitmap.height
+                                    )
+                                }
+
                                 val plot = sampler.plotBounds
                                 val fitted = if (plot != null) {
                                     PriceScaleCalibration.fromAxisLabels(
@@ -189,12 +205,18 @@ class ScreenCaptureService : Service() {
                                         roundStep
                                     )
                                 } else null
+
+                                // Manual values are used only when the user explicitly saved
+                                // them. Old automatically cached prices are never reused.
+                                val manualEnabled = calibrationPrefs
+                                    .getBoolean("manual_calibration_enabled", false)
                                 val savedTop = calibrationPrefs
                                     .getString("calibration_top", "")?.toDoubleOrNull()
                                 val savedBottom = calibrationPrefs
                                     .getString("calibration_bottom", "")?.toDoubleOrNull()
-                                val calibration = fitted ?: if (
-                                    savedTop != null && savedBottom != null && plot != null
+                                val manualCalibration = if (
+                                    manualEnabled && savedTop != null &&
+                                    savedBottom != null && plot != null
                                 ) {
                                     PriceScaleCalibration(
                                         topPrice = savedTop,
@@ -205,28 +227,32 @@ class ScreenCaptureService : Service() {
                                     ).takeIf { it.isValid }
                                 } else null
 
-                                if (calibration != null) {
-                                    activeCalibration = calibration
-                                    calibrationPrefs.edit()
-                                        .putString("calibration_top", calibration.topPrice.toString())
-                                        .putString("calibration_bottom", calibration.bottomPrice.toString())
-                                        .putInt("calibration_labels_detected", axisPoints.size)
-                                        .putString(
-                                            "calibration_status",
-                                            if (fitted != null) "AUTO CALIBRATED"
-                                            else "MANUAL SCALE FALLBACK"
-                                        )
-                                        .apply()
-                                } else {
-                                    activeCalibration = null
-                                    calibrationPrefs.edit()
-                                        .putInt("calibration_labels_detected", axisPoints.size)
-                                        .putString(
-                                            "calibration_status",
-                                            "WAITING FOR 2+ VALID PRICE LABELS"
-                                        )
-                                        .apply()
+                                val realPriceCalibration = fitted != null || manualCalibration != null
+                                // Relative calibration preserves correct screen Y placement when
+                                // OCR is unavailable, without pretending normalized values are real prices.
+                                val calibration = fitted ?: manualCalibration ?: plot?.let {
+                                    PriceScaleCalibration(
+                                        topPrice = 2.0,
+                                        bottomPrice = 1.0,
+                                        roundStep = roundStep,
+                                        chartTopY = it.top.toDouble(),
+                                        chartBottomY = it.bottom.toDouble()
+                                    ).takeIf { it.isValid }
                                 }
+
+                                activeCalibration = calibration
+                                calibrationPrefs.edit()
+                                    .putInt("calibration_labels_detected", axisPoints.size)
+                                    .putString(
+                                        "calibration_status",
+                                        when {
+                                            fitted != null -> "AUTO CALIBRATED"
+                                            manualCalibration != null -> "MANUAL PRICE SCALE"
+                                            calibration != null -> "CHART RELATIVE • PRICE OCR UNAVAILABLE"
+                                            else -> "CHART AREA NOT DETECTED"
+                                        }
+                                    )
+                                    .apply()
 
                                 // This is the only candle segmentation pass between
                                 // full-analysis triggers. The final detected bar is live.
@@ -246,14 +272,15 @@ class ScreenCaptureService : Service() {
                                     val rawClosed = candles[candles.lastIndex - 1]
                                     val rawHistory = candles.dropLast(2)
                                         .takeLast(MAX_HISTORY_CANDLES - 1)
-                                    val closed = calibration?.toRealPrice(rawClosed)
-                                        ?: rawClosed
-                                    val history = if (calibration != null) {
+                                    val closed = if (realPriceCalibration && calibration != null) {
+                                        calibration.toRealPrice(rawClosed)
+                                    } else rawClosed
+                                    val history = if (realPriceCalibration && calibration != null) {
                                         rawHistory.map { calibration.toRealPrice(it) }
                                     } else rawHistory
 
                                     val signal = engine.analyze(
-                                        closed, history, calibration != null
+                                        closed, history, realPriceCalibration
                                     )
                                     val zones = levelAnalyzer.analyze(history + closed)
                                     activeLevels = zones
@@ -299,7 +326,7 @@ class ScreenCaptureService : Service() {
                                         )
                                         .putBoolean(
                                             "roundNumberActive",
-                                            calibration != null
+                                            realPriceCalibration
                                         )
                                         .putInt("buy", signal.buyingPressure)
                                         .putInt("sell", signal.sellingPressure)
@@ -551,6 +578,9 @@ class ScreenCaptureService : Service() {
         private const val AXIS_LEFT_FRACTION = 0.80f
         private const val AXIS_RIGHT_FRACTION = 0.995f
         private const val DEFAULT_PLOT_LEFT_FRACTION = 0.04f
+        private const val DEFAULT_PLOT_RIGHT_FRACTION = 0.82f
+        private const val DEFAULT_PLOT_TOP_FRACTION = 0.14f
+        private const val DEFAULT_PLOT_BOTTOM_FRACTION = 0.78f
         private const val AXIS_GAP_PX = 6
         private val PRICE_LABEL_REGEX = Regex("(?<!\\d)\\d{1,3}\\.\\d{3,8}(?!\\d)")
     }
