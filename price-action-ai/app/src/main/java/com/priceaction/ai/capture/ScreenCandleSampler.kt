@@ -136,6 +136,7 @@ class ScreenCandleSampler(
             val xStart = left + columns.first()
             val xEnd = left + columns.last()
             for (y in highY..lowY step 2) {
+                if (rowColorCounts[y - top] >= horizontalLineThreshold) continue
                 var coloured = 0
                 for (x in xStart..xEnd step 2) {
                     val color = bitmap.getPixel(x, y)
