@@ -19,7 +19,7 @@ class ScreenCandleSampler(
 ) {
     var diagnostics: String = "Scanner starting"
         private set
-    var plotBounds: ScreenPlotBounds? = null
+    @Volatile var plotBounds: ScreenPlotBounds? = null
         private set
 
     /**
@@ -52,9 +52,28 @@ class ScreenCandleSampler(
         val green = IntArray(right - left)
         val red = IntArray(right - left)
 
+        // Detect long coloured horizontal traces first (e.g. dashed timer/reference
+        // lines) so they are not interpreted as many candle bodies or wick pixels.
+        val rowColorCounts = IntArray(bottom - top)
+        for (y in top until bottom step 2) {
+            var count = 0
+            for (x in left until right step 2) {
+                val color = bitmap.getPixel(x, y)
+                val r = Color.red(color)
+                val g = Color.green(color)
+                val b = Color.blue(color)
+                if ((g > r * 1.22 && g > b * 1.12 && g > 75) ||
+                    (r > g * 1.28 && r > b * 1.18 && r > 85)
+                ) count++
+            }
+            rowColorCounts[y - top] = count
+        }
+        val horizontalLineThreshold = max(8, (right - left) / 12)
+
         for (x in left until right step 2) {
             val i = x - left
             for (y in top until bottom step 2) {
+                if (rowColorCounts[y - top] >= horizontalLineThreshold) continue
                 val color = bitmap.getPixel(x, y)
                 val r = Color.red(color)
                 val g = Color.green(color)
@@ -95,8 +114,11 @@ class ScreenCandleSampler(
 
         var rejectedGroups = 0
         val chartHeight = (bottom - top).toDouble()
+        val maxCandleGroupWidth = max(4, ((right - left) * 0.035).toInt())
         val result = groups.mapNotNull { columns ->
-            if (columns.isEmpty()) {
+            if (columns.isEmpty() || columns.size > maxCandleGroupWidth) {
+                // Oversized coloured components are more likely callout badges or
+                // UI controls than an individual candle.
                 rejectedGroups++
                 return@mapNotNull null
             }
