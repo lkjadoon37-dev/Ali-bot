@@ -88,9 +88,16 @@ class PriceLevelAnalyzer(
                 val rawLower = unique.sumOf { it.zoneLower * it.weight } / weight
                 val rawUpper = unique.sumOf { it.zoneUpper * it.weight } / weight
                 val halfWidthLimit = averageRange * 0.55
-                val lower = maxOf(rawLower, center - halfWidthLimit, center - tolerance * 0.25)
-                val upper = minOf(rawUpper, center + halfWidthLimit).let {
-                    maxOf(it, center + tolerance * 0.25)
+                var lower = maxOf(rawLower, center - halfWidthLimit)
+                var upper = minOf(rawUpper, center + halfWidthLimit)
+                if (upper - lower < tolerance * 0.50) {
+                    if (originalRole == LevelRole.SUPPORT) {
+                        lower = center
+                        upper = minOf(center + tolerance * 0.50, center + halfWidthLimit)
+                    } else {
+                        lower = maxOf(center - tolerance * 0.50, center - halfWidthLimit)
+                        upper = center
+                    }
                 }
 
                 // Track the most recent confirmed breakout direction after the first touch.
