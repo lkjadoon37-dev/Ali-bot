@@ -107,10 +107,25 @@ class PriceLevelAnalyzer(
         }
 
         val all = buildZones(lows, LevelRole.SUPPORT) + buildZones(highs, LevelRole.RESISTANCE)
-        val supports = all.filter { it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance }
-            .sortedByDescending { it.rank }.take(maximumLevelsPerSide).sortedByDescending { it.price }
-        val resistances = all.filter { it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance }
-            .sortedByDescending { it.rank }.take(maximumLevelsPerSide).sortedBy { it.price }
+
+        // A single M1 candle must not create two separate displayed levels from its
+        // high/low reactions. Keep the stronger zone and enforce a global price gap
+        // across BOTH support and resistance candidates.
+        val minimumLevelGap = averageRange * 1.15
+        val separated = mutableListOf<Zone>()
+        for (candidate in all.sortedByDescending { it.rank }) {
+            val isDuplicateOfNearbyZone = separated.any {
+                abs(candidate.price - it.price) < minimumLevelGap
+            }
+            if (!isDuplicateOfNearbyZone) separated += candidate
+        }
+
+        val supports = separated.filter {
+            it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance
+        }.take(maximumLevelsPerSide).sortedByDescending { it.price }
+        val resistances = separated.filter {
+            it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance
+        }.take(maximumLevelsPerSide).sortedBy { it.price }
         val support = supports.minByOrNull { abs(current.close - it.price) }
         val resistance = resistances.minByOrNull { abs(current.close - it.price) }
         val supportNear = support != null && (
