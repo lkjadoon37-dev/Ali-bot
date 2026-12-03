@@ -5,19 +5,20 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * Closed-candle support/resistance detector.
- * Levels are clustered into price zones; the live, still-forming candle is never used.
+ * Closed-candle visual-style S/R detector.
+ * Swing pivots and independent wick-rejection reactions are clustered into zones.
+ * An instance may be reused between candle closes to apply mild hysteresis to displayed zones.
  */
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
-    private val toleranceRangeFactor: Double = 0.22,
+    private val toleranceRangeFactor: Double = 0.24,
     private val minimumTouches: Int = 2
 ) {
-    private data class Pivot(
+    private data class Reaction(
         val index: Int,
         val price: Double,
-        val rejected: Boolean,
-        val rejectionWeight: Int
+        val rejectionWeight: Int,
+        val isRejection: Boolean
     )
 
     private data class Zone(
@@ -27,8 +28,11 @@ class PriceLevelAnalyzer(
         val strength: Int,
         val lower: Double,
         val upper: Double,
-        val lastTouchIndex: Int
+        val lastTouchIndex: Int,
+        val rank: Double
     )
+
+    private var previousSnapshot: PriceLevelSnapshot? = null
 
     fun analyze(input: List<Candle>): PriceLevelSnapshot {
         val candles = input.takeLast(lookback)
@@ -36,159 +40,177 @@ class PriceLevelAnalyzer(
         val current = candles.last()
         val avgRange = candles.takeLast(20).map { it.range }.average().coerceAtLeast(1e-9)
         val tolerance = max(avgRange * toleranceRangeFactor, abs(current.close) * 0.00001)
-        val highs = mutableListOf<Pivot>()
-        val lows = mutableListOf<Pivot>()
+        val highs = mutableListOf<Reaction>()
+        val lows = mutableListOf<Reaction>()
 
-        // Two candles on either side confirm a swing and prevent frame-level noise.
-        for (i in 2 until candles.lastIndex - 1) {
-            val candle = candles[i]
-            val left = candles.subList(i - 2, i)
-            val right = candles.subList(i + 1, i + 3)
-            val lowerWickRatio = candle.lowerWick / candle.range
-            val upperWickRatio = candle.upperWick / candle.range
-            val bullishRejection = lowerWickRatio >= 0.32 &&
-                candle.closeLocation >= 0.58 && candle.lowerWick >= candle.body * 0.8
-            val bearishRejection = upperWickRatio >= 0.32 &&
-                candle.closeLocation <= 0.42 && candle.upperWick >= candle.body * 0.8
-            val sharpBullReversal = candle.bullish && candle.closeLocation >= 0.78
-            val sharpBearReversal = candle.bearish && candle.closeLocation <= 0.22
+        // Two candles on each side confirm a swing. Wick reactions are also retained
+        // when the candle is not the absolute local extreme.
+        for (i in 1 until candles.lastIndex) {
+            val c = candles[i]
+            val lowerRatio = c.lowerWick / c.range
+            val upperRatio = c.upperWick / c.range
+            val bullReject = lowerRatio >= 0.34 && c.closeLocation >= 0.58 &&
+                c.lowerWick >= max(c.body * 0.75, c.range * 0.18)
+            val bearReject = upperRatio >= 0.34 && c.closeLocation <= 0.42 &&
+                c.upperWick >= max(c.body * 0.75, c.range * 0.18)
+            val sharpBull = c.bullish && c.closeLocation >= 0.82 && c.bodyRatio >= 0.45
+            val sharpBear = c.bearish && c.closeLocation <= 0.18 && c.bodyRatio >= 0.45
+            val left = candles.getOrNull(i - 2)
+            val left1 = candles.getOrNull(i - 1)
+            val right1 = candles.getOrNull(i + 1)
+            val right2 = candles.getOrNull(i + 2)
+            val swingHigh = left != null && left1 != null && right1 != null && right2 != null &&
+                c.high >= max(left.high, left1.high) && c.high > max(right1.high, right2.high)
+            val swingLow = left != null && left1 != null && right1 != null && right2 != null &&
+                c.low <= minOf(left.low, left1.low) && c.low < minOf(right1.low, right2.low)
 
-            if (candle.high >= left.maxOf { it.high } &&
-                candle.high > right.maxOf { it.high }
-            ) {
+            if (swingHigh || bearReject || sharpBear) {
                 val weight = when {
-                    bearishRejection -> 3
-                    sharpBearReversal -> 2
+                    bearReject -> 3
+                    sharpBear -> 2
                     else -> 1
                 }
-                highs += Pivot(i, candle.high, bearishRejection || sharpBearReversal, weight)
+                highs += Reaction(i, c.high, weight, bearReject || sharpBear)
             }
-            if (candle.low <= left.minOf { it.low } &&
-                candle.low < right.minOf { it.low }
-            ) {
+            if (swingLow || bullReject || sharpBull) {
                 val weight = when {
-                    bullishRejection -> 3
-                    sharpBullReversal -> 2
+                    bullReject -> 3
+                    sharpBull -> 2
                     else -> 1
                 }
-                lows += Pivot(i, candle.low, bullishRejection || sharpBullReversal, weight)
+                lows += Reaction(i, c.low, weight, bullReject || sharpBull)
             }
         }
 
-        fun buildZones(points: List<Pivot>): List<Zone> {
-            val clusters = mutableListOf<MutableList<Pivot>>()
+        fun buildZones(points: List<Reaction>): List<Zone> {
+            // Cluster around a running centre (not the previous point) to avoid chain merging.
+            val clusters = mutableListOf<MutableList<Reaction>>()
             for (point in points.sortedBy { it.price }) {
                 val cluster = clusters.lastOrNull()
-                if (cluster != null &&
-                    abs(point.price - cluster.map { it.price }.average()) <= tolerance
-                ) {
+                val center = cluster?.let { group ->
+                    group.sumOf { it.price * it.rejectionWeight } /
+                        group.sumOf { it.rejectionWeight }.coerceAtLeast(1)
+                }
+                if (cluster != null && center != null && abs(point.price - center) <= tolerance) {
                     cluster += point
                 } else {
                     clusters += mutableListOf(point)
                 }
             }
-            return clusters.mapNotNull { cluster ->
-                val unique = cluster.distinctBy { it.index }
+            return clusters.mapNotNull { group ->
+                // Multiple nearby candles in one continuous reaction are one touch.
+                val unique = mutableListOf<Reaction>()
+                for (reaction in group.sortedBy { it.index }) {
+                    val prior = unique.lastOrNull()
+                    if (prior == null || reaction.index - prior.index >= 2) unique += reaction
+                    else if (reaction.rejectionWeight > prior.rejectionWeight) {
+                        unique[unique.lastIndex] = reaction
+                    }
+                }
                 if (unique.size < minimumTouches) return@mapNotNull null
-                val center = unique.map { it.price }.average()
+                val totalWeight = unique.sumOf { it.rejectionWeight }
+                val center = unique.sumOf { it.price * it.rejectionWeight } / totalWeight.coerceAtLeast(1)
                 val touches = unique.size
-                val rejectionWeight = unique.sumOf { it.rejectionWeight }
-                val rejections = unique.count { it.rejected }
-                val ageFraction = unique.maxOf { it.index }.toDouble() /
-                    (candles.size - 1).coerceAtLeast(1)
-                val recencyScore = (ageFraction * 20.0).toInt()
-                val touchScore = (touches * 9).coerceAtMost(36)
-                val wickScore = (rejectionWeight * 7).coerceAtMost(28)
+                val rejections = unique.count { it.isRejection }
+                val recency = unique.maxOf { it.index }.toDouble() / (candles.size - 1).coerceAtLeast(1)
+                val touchScore = (touches * 10).coerceAtMost(40)
+                val wickScore = (unique.sumOf { it.rejectionWeight } * 6).coerceAtMost(30)
+                val recencyScore = (recency * 20).toInt()
                 val strength = (touchScore + wickScore + recencyScore).coerceIn(0, 100)
-                Zone(
-                    price = center,
-                    touches = touches,
-                    rejections = rejections,
-                    strength = strength,
-                    lower = center - tolerance * 0.55,
-                    upper = center + tolerance * 0.55,
-                    lastTouchIndex = unique.maxOf { it.index }
-                )
+                val distance = abs(current.close - center) / tolerance
+                val proximity = 100.0 / (1.0 + distance)
+                val rank = proximity * 0.42 + strength * 0.38 + recency * 20.0
+                Zone(center, touches, rejections, strength, center - tolerance * 0.60,
+                    center + tolerance * 0.60, unique.maxOf { it.index }, rank)
             }
         }
 
-        val supportZones = buildZones(lows)
+        val support = buildZones(lows)
             .filter { it.price <= current.close + tolerance }
-        val resistanceZones = buildZones(highs)
+            .maxByOrNull { it.rank }
+        val resistance = buildZones(highs)
             .filter { it.price >= current.close - tolerance }
+            .maxByOrNull { it.rank }
 
-        // Prioritise the closest valid zone; strength and freshness break near-distance ties.
-        fun rank(zone: Zone, support: Boolean): Double {
-            val distance = abs(current.close - zone.price) / tolerance
-            val proximity = 100.0 / (1.0 + distance)
-            val fresh = zone.lastTouchIndex.toDouble() / (candles.size - 1).coerceAtLeast(1)
-            return proximity * 0.55 + zone.strength * 0.35 + fresh * 10.0 +
-                if (support) 0.001 else 0.0
-        }
-        val support = supportZones.maxByOrNull { rank(it, true) }
-        val resistance = resistanceZones.maxByOrNull { rank(it, false) }
-        val nearDistance = avgRange * 0.85
-        val supportNear = support != null &&
-            ((current.close >= support.price - tolerance &&
-                current.close - support.price <= nearDistance) ||
-                (current.low <= support.upper + tolerance * 0.20 &&
-                    current.close >= support.lower - tolerance))
-        val resistanceNear = resistance != null &&
-            ((current.close <= resistance.price + tolerance &&
-                resistance.price - current.close <= nearDistance) ||
-                (current.high >= resistance.lower - tolerance * 0.20 &&
-                    current.close <= resistance.upper + tolerance))
+        val stableSupport = stabilize(support, previousSnapshot?.supportPrice, tolerance)
+        val stableResistance = stabilize(resistance, previousSnapshot?.resistancePrice, tolerance)
+        val supportNear = stableSupport != null &&
+            ((current.close >= stableSupport.price - tolerance &&
+                current.close - stableSupport.price <= avgRange * 0.90) ||
+                (current.low <= stableSupport.upper + tolerance * 0.20 &&
+                    current.close >= stableSupport.lower - tolerance))
+        val resistanceNear = stableResistance != null &&
+            ((current.close <= stableResistance.price + tolerance &&
+                stableResistance.price - current.close <= avgRange * 0.90) ||
+                (current.high >= stableResistance.lower - tolerance * 0.20 &&
+                    current.close <= stableResistance.upper + tolerance))
 
-        // Strong signal confirmation remains deliberately stricter than zone display.
-        val supportReject = support != null && support.touches >= 3 &&
-            support.rejections >= 2 && support.strength >= 55 && supportNear &&
-            current.low <= support.upper + tolerance * 0.20 &&
-            current.close > support.price + tolerance * 0.12 &&
+        val supportReject = stableSupport != null && stableSupport.touches >= 3 &&
+            stableSupport.rejections >= 2 && stableSupport.strength >= 55 && supportNear &&
+            current.low <= stableSupport.upper + tolerance * 0.20 &&
+            current.close > stableSupport.price + tolerance * 0.12 &&
             current.bullish && current.closeLocation >= 0.62 &&
             current.lowerWick >= current.body * 0.25
-        val resistanceReject = resistance != null && resistance.touches >= 3 &&
-            resistance.rejections >= 2 && resistance.strength >= 55 && resistanceNear &&
-            current.high >= resistance.lower - tolerance * 0.20 &&
-            current.close < resistance.price - tolerance * 0.12 &&
+        val resistanceReject = stableResistance != null && stableResistance.touches >= 3 &&
+            stableResistance.rejections >= 2 && stableResistance.strength >= 55 && resistanceNear &&
+            current.high >= stableResistance.lower - tolerance * 0.20 &&
+            current.close < stableResistance.price - tolerance * 0.12 &&
             current.bearish && current.closeLocation <= 0.38 &&
             current.upperWick >= current.body * 0.25
 
         val previous = candles.getOrNull(candles.lastIndex - 1)
-        val supportBreak = support != null && previous != null &&
-            previous.close < support.lower && current.close < support.lower
-        val resistanceBreak = resistance != null && previous != null &&
-            previous.close > resistance.upper && current.close > resistance.upper
-
+        val supportBreak = stableSupport != null && previous != null &&
+            previous.close < stableSupport.lower && current.close < stableSupport.lower
+        val resistanceBreak = stableResistance != null && previous != null &&
+            previous.close > stableResistance.upper && current.close > stableResistance.upper
         val warning = when {
             supportReject -> "STRONG SUPPORT REJECTION • POSSIBLE CALL"
             resistanceReject -> "STRONG RESISTANCE REJECTION • POSSIBLE PUT"
-            support != null && supportNear && !supportBreak ->
-                "SUPPORT ZONE • ${support.touches} TOUCHES • WAIT FOR REJECTION OR BREAK"
-            resistance != null && resistanceNear && !resistanceBreak ->
-                "RESISTANCE ZONE • ${resistance.touches} TOUCHES • WAIT FOR REJECTION OR BREAK"
+            stableSupport != null && supportNear && !supportBreak ->
+                "SUPPORT ZONE • ${stableSupport.touches} TOUCHES • WAIT FOR REJECTION OR BREAK"
+            stableResistance != null && resistanceNear && !resistanceBreak ->
+                "RESISTANCE ZONE • ${stableResistance.touches} TOUCHES • WAIT FOR REJECTION OR BREAK"
             supportBreak -> "SUPPORT BROKEN • TWO CLOSED CANDLES"
             resistanceBreak -> "RESISTANCE BROKEN • TWO CLOSED CANDLES"
             else -> "NO STRONG LEVEL NEAR CURRENT PRICE"
         }
 
         return PriceLevelSnapshot(
-            supportPrice = support?.price,
-            resistancePrice = resistance?.price,
-            supportStrength = support?.strength ?: 0,
-            resistanceStrength = resistance?.strength ?: 0,
-            supportTouches = support?.touches ?: 0,
-            resistanceTouches = resistance?.touches ?: 0,
-            supportNear = supportNear && (support?.strength ?: 0) >= 40,
-            resistanceNear = resistanceNear && (resistance?.strength ?: 0) >= 40,
+            supportPrice = stableSupport?.price,
+            resistancePrice = stableResistance?.price,
+            supportStrength = stableSupport?.strength ?: 0,
+            resistanceStrength = stableResistance?.strength ?: 0,
+            supportTouches = stableSupport?.touches ?: 0,
+            resistanceTouches = stableResistance?.touches ?: 0,
+            supportNear = supportNear && (stableSupport?.strength ?: 0) >= 40,
+            resistanceNear = resistanceNear && (stableResistance?.strength ?: 0) >= 40,
             supportRejection = supportReject,
             resistanceRejection = resistanceReject,
             supportBreakConfirmed = supportBreak,
             resistanceBreakConfirmed = resistanceBreak,
             warning = warning,
-            supportLower = support?.lower,
-            supportUpper = support?.upper,
-            resistanceLower = resistance?.lower,
-            resistanceUpper = resistance?.upper
+            supportLower = stableSupport?.lower,
+            supportUpper = stableSupport?.upper,
+            resistanceLower = stableResistance?.lower,
+            resistanceUpper = stableResistance?.upper
+        ).also { previousSnapshot = it }
+    }
+
+    /**
+     * Candle-close hysteresis: nearby newly calculated zones are blended with the
+     * previous displayed zone. A distant replacement is accepted only from the new
+     * completed-candle analysis; no raw screen frame can move the overlay.
+     */
+    private fun stabilize(candidate: Zone?, previousPrice: Double?, tolerance: Double): Zone? {
+        if (candidate == null || previousPrice == null ||
+            abs(candidate.price - previousPrice) > tolerance * 2.5
+        ) return candidate
+        val blendedPrice = candidate.price * 0.70 + previousPrice * 0.30
+        val shift = blendedPrice - candidate.price
+        return candidate.copy(
+            price = blendedPrice,
+            lower = candidate.lower + shift,
+            upper = candidate.upper + shift
         )
     }
 }
