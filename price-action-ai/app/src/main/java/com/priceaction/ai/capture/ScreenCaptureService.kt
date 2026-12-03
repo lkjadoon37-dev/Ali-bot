@@ -47,6 +47,7 @@ class ScreenCaptureService : Service() {
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastOcrAttemptMs = 0L
     @Volatile private var ocrInProgress = false
+    @Volatile private var activeCalibration: PriceScaleCalibration? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -117,31 +118,51 @@ class ScreenCaptureService : Service() {
                         val imageForOcr = InputImage.fromBitmap(ocrBitmap, 0)
                         textRecognizer.process(imageForOcr)
                             .addOnSuccessListener { visionText ->
-                                val axisPoints = visionText.textBlocks
+                                val axisLabels = visionText.textBlocks
                                     .flatMap { it.lines }
                                     .mapNotNull { line ->
-                                        val bounds = line.boundingBox ?: return@mapNotNull null
-                                        val centerX = bounds.exactCenterX()
-                                        val centerY = bounds.exactCenterY().toDouble()
+                                        val textBounds = line.boundingBox ?: return@mapNotNull null
+                                        val centerX = textBounds.exactCenterX()
+                                        val centerY = textBounds.exactCenterY().toDouble()
+                                        // Read price labels only from the right-axis strip.
+                                        // Vertical chart bounds are inferred from the tick coordinates.
                                         if (centerX < ocrBitmap.width * AXIS_LEFT_FRACTION ||
                                             centerX > ocrBitmap.width * AXIS_RIGHT_FRACTION ||
-                                            centerY < ocrBitmap.height * CHART_TOP_FRACTION ||
-                                            centerY > ocrBitmap.height * CHART_BOTTOM_FRACTION
+                                            centerY < ocrBitmap.height * 0.06 ||
+                                            centerY > ocrBitmap.height * 0.92
                                         ) return@mapNotNull null
                                         val match = PRICE_LABEL_REGEX.find(line.text.replace(",", ".")) ?: return@mapNotNull null
                                         val price = match.value.toDoubleOrNull() ?: return@mapNotNull null
-                                        AxisPricePoint(centerY, price)
+                                        Triple(AxisPricePoint(centerY, price), textBounds.left, textBounds.right)
                                     }
+                                val axisPoints = axisLabels.map { it.first }
                                 val prefsForCalibration = getSharedPreferences("price_action", MODE_PRIVATE)
                                 val roundStep = prefsForCalibration.getString("calibration_step", "0.005")
                                     ?.toDoubleOrNull() ?: 0.005
-                                val fitted = PriceScaleCalibration.fromAxisLabels(
+                                val detectedTop = axisPoints.minOfOrNull { it.y }
+                                val detectedBottom = axisPoints.maxOfOrNull { it.y }
+                                val axisLeft = axisLabels.minOfOrNull { it.second }
+                                if (axisPoints.size >= 2 && detectedTop != null &&
+                                    detectedBottom != null && axisLeft != null
+                                ) {
+                                    sampler.updatePlotBounds(
+                                        left = (ocrBitmap.width * DEFAULT_PLOT_LEFT_FRACTION).toInt(),
+                                        top = detectedTop.toInt(),
+                                        right = axisLeft - AXIS_GAP_PX,
+                                        bottom = detectedBottom.toInt(),
+                                        width = ocrBitmap.width,
+                                        height = ocrBitmap.height
+                                    )
+                                }
+                                val plot = sampler.plotBounds
+                                val fitted = if (plot != null) PriceScaleCalibration.fromAxisLabels(
                                     axisPoints,
-                                    ocrBitmap.height.toDouble() * CHART_TOP_FRACTION,
-                                    ocrBitmap.height.toDouble() * CHART_BOTTOM_FRACTION,
+                                    plot.top.toDouble(),
+                                    plot.bottom.toDouble(),
                                     roundStep
-                                )
+                                ) else null
                                 if (fitted != null) {
+                                    activeCalibration = fitted
                                     prefsForCalibration.edit()
                                         .putString("calibration_top", fitted.topPrice.toString())
                                         .putString("calibration_bottom", fitted.bottomPrice.toString())
@@ -182,8 +203,15 @@ class ScreenCaptureService : Service() {
                             val bottom = prefsNow.getString("calibration_bottom", "")?.toDoubleOrNull()
                             val step = prefsNow.getString("calibration_step", "0.005")
                                 ?.toDoubleOrNull() ?: 0.005
-                            val calibration = if (top != null && bottom != null) {
-                                PriceScaleCalibration(top, bottom, step).takeIf { it.isValid }
+                            val plot = sampler.plotBounds
+                            val calibration = activeCalibration?.takeIf { it.isValid } ?: if (top != null && bottom != null) {
+                                PriceScaleCalibration(
+                                    topPrice = top,
+                                    bottomPrice = bottom,
+                                    roundStep = step,
+                                    chartTopY = plot?.top?.toDouble(),
+                                    chartBottomY = plot?.bottom?.toDouble()
+                                ).takeIf { it.isValid }
                             } else null
 
                             // The sampler's final bar is the still-forming candle.
@@ -202,7 +230,7 @@ class ScreenCaptureService : Service() {
                             val zones = levelAnalyzer.analyze(history + closed)
                             mainHandler.post {
                                 if (calibration != null) {
-                                    levelOverlay?.update(zones, calibration.topPrice, calibration.bottomPrice)
+                                    levelOverlay?.update(zones, calibration, sampler.plotBounds)
                                 } else {
                                     levelOverlay?.clear()
                                 }
@@ -394,8 +422,8 @@ class ScreenCaptureService : Service() {
         private const val OCR_INTERVAL_MS = 2500L
         private const val AXIS_LEFT_FRACTION = 0.80f
         private const val AXIS_RIGHT_FRACTION = 0.995f
-        private const val CHART_TOP_FRACTION = 0.14f
-        private const val CHART_BOTTOM_FRACTION = 0.78f
+        private const val DEFAULT_PLOT_LEFT_FRACTION = 0.04f
+        private const val AXIS_GAP_PX = 6
         private val PRICE_LABEL_REGEX = Regex("(?<!\\d)\\d{1,3}\\.\\d{3,8}(?!\\d)")
     }
 }
