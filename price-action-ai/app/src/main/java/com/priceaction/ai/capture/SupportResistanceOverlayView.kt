@@ -69,11 +69,9 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             ) return
             val firstY = y(upper) ?: return
             val secondY = y(lower) ?: return
-            val rawTop = minOf(firstY, secondY)
-            val rawBottom = maxOf(firstY, secondY)
-            val zoneTop = rawTop.coerceAtLeast(top)
-            val zoneBottom = rawBottom.coerceAtMost(bottom)
-            if (zoneBottom <= zoneTop) return
+            val clipped = clampOverlayZone(firstY, secondY, top, bottom) ?: return
+            val zoneTop = clipped.top
+            val zoneBottom = clipped.bottom
 
             val color = if (support) SUPPORT_COLOR else RESISTANCE_COLOR
             fillPaint.color = (color and 0x00FFFFFF) or 0x26000000
