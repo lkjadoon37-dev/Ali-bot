@@ -41,6 +41,7 @@ class ScreenCaptureService : Service() {
     @Volatile private var activeLevels = PriceLevelSnapshot()
     @Volatile private var fullAnalysisRequested = true
     private var lastFastMonitorMs = 0L
+    private var lastScheduledFullScanMs = 0L
     private var hudView: TextView? = null
     private var levelOverlay: SupportResistanceOverlayView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -122,6 +123,23 @@ class ScreenCaptureService : Service() {
 
                     val nowMs = System.currentTimeMillis()
 
+                    // Pair changes do not always produce a support/resistance break.
+                    // Periodically re-read the visible chart so a newly selected pair
+                    // cannot leave the scanner stuck on the previous pair's candle set.
+                    if (!fullAnalysisRequested &&
+                        nowMs - lastScheduledFullScanMs >= FULL_SCAN_REFRESH_MS
+                    ) {
+                        fullAnalysisRequested = true
+                        fastPriceMonitor.reset()
+                        prefs.edit()
+                            .putString("direction", "WAIT")
+                            .putInt("confidence", 0)
+                            .putString("reasons", "Refreshing visible chart and candle data.")
+                            .putString("reanalysisReason", "PERIODIC CHART REFRESH")
+                            .apply()
+                        updateHud("CHART REFRESH • RE-SCANNING")
+                    }
+
                     // Refresh the signal once per new M1 minute. This prevents a
                     // previous CALL/PUT from remaining visible across later candles.
                     // The same existing candle engine and S/R analysis are reused.
@@ -147,6 +165,7 @@ class ScreenCaptureService : Service() {
                         // a confirmed S/R break, or an explicit user refresh.
                         fullAnalysisRequested = false
                         lastOcrAttemptMs = nowMs
+                        lastScheduledFullScanMs = nowMs
                         ocrInProgress = true
                         val analysisBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
                         val imageForOcr = InputImage.fromBitmap(analysisBitmap, 0)
@@ -593,6 +612,8 @@ class ScreenCaptureService : Service() {
         private const val MIN_CLOSED_CANDLES = 15
         private const val MAX_HISTORY_CANDLES = 120
         private const val OCR_INTERVAL_MS = 2500L
+        // Re-scan often enough to notice pair changes even when no S/R break occurs.
+        private const val FULL_SCAN_REFRESH_MS = 12_000L
         private const val FAST_MONITOR_INTERVAL_MS = 250L
         private const val AXIS_LEFT_FRACTION = 0.80f
         private const val AXIS_RIGHT_FRACTION = 0.995f
