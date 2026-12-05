@@ -4,35 +4,105 @@ import com.priceaction.ai.Candle
 import kotlin.math.abs
 import kotlin.math.max
 
-/** Price-only context analysis: horizontal levels, retests, trendlines, clusters and confirmation. */
+/** Price-only context analysis: confirmed swing levels, retests, trendlines and candle confirmation. */
 internal class PriceActionContextAnalyzer {
+    private data class SwingLevel(
+        val price: Double,
+        val isSupport: Boolean,
+        val reaction: Double
+    )
+
     fun analyze(current: Candle, previous: List<Candle>): ContextResult {
         if (previous.size < 5) return ContextResult()
-        val all = previous.takeLast(20) + current
+        val all = previous.takeLast(24) + current
         val avg = previous.takeLast(8).map { it.range }.average().coerceAtLeast(1e-9)
         val tolerance = max(avg * 0.18, current.range * 0.08)
+        val minimumReaction = max(avg * 0.70, tolerance * 2.0)
         val out = ContextResult()
-        val highs = mutableListOf<Double>()
-        val lows = mutableListOf<Double>()
-        for (i in 1 until all.lastIndex) {
-            val a=all[i-1]; val b=all[i]; val c=all[i+1]
-            if (b.high >= a.high && b.high >= c.high) highs += b.high
-            if (b.low <= a.low && b.low <= c.low) lows += b.low
+
+        // S/R candidates must be confirmed 2-left / 2-right swing pivots,
+        // followed by a meaningful directional move. Touches alone never qualify.
+        val confirmed = mutableListOf<SwingLevel>()
+        for (i in 2 until all.size - 2) {
+            val pivot = all[i]
+            val left = all.subList(i - 2, i)
+            val right = all.subList(i + 1, i + 3)
+            val swingHigh = pivot.high > left.maxOf { it.high } &&
+                pivot.high > right.maxOf { it.high }
+            val swingLow = pivot.low < left.minOf { it.low } &&
+                pivot.low < right.minOf { it.low }
+            if (!swingHigh && !swingLow) continue
+
+            val reactionEnd = minOf(all.lastIndex, i + 3)
+            val reactionCandles = all.subList(i + 1, reactionEnd + 1)
+            if (reactionCandles.size < 2) continue
+
+            if (swingLow) {
+                val rise = reactionCandles.maxOf { it.close } - pivot.low
+                val laterCloses = all.drop(i + 4).map { it.close }
+                val broken = laterCloses.any { it < pivot.low - tolerance }
+                if (rise >= minimumReaction && !broken) {
+                    confirmed += SwingLevel(pivot.low, true, rise)
+                }
+            }
+            if (swingHigh) {
+                val fall = pivot.high - reactionCandles.minOf { it.close }
+                val laterCloses = all.drop(i + 4).map { it.close }
+                val broken = laterCloses.any { it > pivot.high + tolerance }
+                if (fall >= minimumReaction && !broken) {
+                    confirmed += SwingLevel(pivot.high, false, fall)
+                }
+            }
         }
-        val resistance=clusterCenter(highs,tolerance)
-        val support=clusterCenter(lows,tolerance)
-        if (support!=null && current.low<=support+tolerance && current.close>support+tolerance*.25 && current.closeLocation>=.58) {
-            out.bull+=14; out.reasons+="Price rejected a repeated support level"
+
+        // Pick only the nearest valid swing level on the correct side of price.
+        // This prevents ordinary middle-of-range touches becoming S/R.
+        val support = confirmed.filter {
+            it.isSupport && it.price <= current.close + tolerance
+        }.maxByOrNull { it.price }
+        val resistance = confirmed.filter {
+            !it.isSupport && it.price >= current.close - tolerance
+        }.minByOrNull { it.price }
+
+        if (support != null &&
+            current.low <= support.price + tolerance &&
+            current.close > support.price + tolerance * 0.25 &&
+            current.closeLocation >= 0.58
+        ) {
+            out.bull += 14
+            out.reasons += "Price rejected a confirmed swing-low support"
         }
-        if (resistance!=null && current.high>=resistance-tolerance && current.close<resistance-tolerance*.25 && current.closeLocation<=.42) {
-            out.bear+=14; out.reasons+="Price rejected a repeated resistance level"
+        if (resistance != null &&
+            current.high >= resistance.price - tolerance &&
+            current.close < resistance.price - tolerance * 0.25 &&
+            current.closeLocation <= 0.42
+        ) {
+            out.bear += 14
+            out.reasons += "Price rejected a confirmed swing-high resistance"
         }
-        if (support!=null && previous.last().close<support-tolerance && current.low<=support+tolerance && current.close>support && current.closeLocation>=.60) {
-            out.bull+=16; out.reasons+="Bullish retest and reclaim of a broken level"
+
+        // Keep broken-level retests directional: a prior support break can act as
+        // resistance, and a prior resistance break can act as support, but never
+        // keep the broken level active on its old side.
+        val brokenSupport = findRecentlyBrokenSwing(all, tolerance, avg, wantSupport = true)
+        if (brokenSupport != null &&
+            current.high >= brokenSupport - tolerance &&
+            current.close < brokenSupport &&
+            current.closeLocation <= 0.40
+        ) {
+            out.bear += 16
+            out.reasons += "Broken swing support retested as resistance"
         }
-        if (resistance!=null && previous.last().close>resistance+tolerance && current.high>=resistance-tolerance && current.close<resistance && current.closeLocation<=.40) {
-            out.bear+=16; out.reasons+="Bearish retest and rejection of a broken level"
+        val brokenResistance = findRecentlyBrokenSwing(all, tolerance, avg, wantSupport = false)
+        if (brokenResistance != null &&
+            current.low <= brokenResistance + tolerance &&
+            current.close > brokenResistance &&
+            current.closeLocation >= 0.60
+        ) {
+            out.bull += 16
+            out.reasons += "Broken swing resistance retested as support"
         }
+
         val lowPivots=pivots(all,false).takeLast(2)
         if (lowPivots.size==2 && current.bullish) {
             val line=project(lowPivots[0],lowPivots[1],all.lastIndex)
@@ -65,11 +135,38 @@ internal class PriceActionContextAnalyzer {
         }
         return out
     }
-    private fun clusterCenter(values:List<Double>,tol:Double):Double? {
-        if(values.size<2)return null
-        return values.map{v->values.filter{abs(it-v)<=tol}.takeIf{it.size>=2}?.average()}
-            .filterNotNull().maxByOrNull{center->values.count{abs(it-center)<=tol}}
+
+    private fun findRecentlyBrokenSwing(
+        candles: List<Candle>,
+        tolerance: Double,
+        averageRange: Double,
+        wantSupport: Boolean
+    ): Double? {
+        val minimumReaction = max(averageRange * 0.70, tolerance * 2.0)
+        val candidates = mutableListOf<Double>()
+        for (i in 2 until candles.size - 2) {
+            val p = candles[i]
+            val left = candles.subList(i - 2, i)
+            val right = candles.subList(i + 1, i + 3)
+            val pivot = if (wantSupport) {
+                p.low < left.minOf { it.low } && p.low < right.minOf { it.low }
+            } else {
+                p.high > left.maxOf { it.high } && p.high > right.maxOf { it.high }
+            }
+            if (!pivot) continue
+            val reaction = candles.subList(i + 1, minOf(candles.size, i + 4))
+            if (reaction.size < 2) continue
+            val distance = if (wantSupport) reaction.maxOf { it.close } - p.low
+                else p.high - reaction.minOf { it.close }
+            if (distance < minimumReaction) continue
+            val later = candles.drop(i + 4)
+            val wasBroken = if (wantSupport) later.any { it.close < p.low - tolerance }
+                else later.any { it.close > p.high + tolerance }
+            if (wasBroken) candidates += if (wantSupport) p.low else p.high
+        }
+        return if (wantSupport) candidates.maxOrNull() else candidates.minOrNull()
     }
+
     private fun pivots(c:List<Candle>,high:Boolean):List<Pair<Int,Double>> {
         val out=mutableListOf<Pair<Int,Double>>()
         for(i in 1 until c.lastIndex) {
