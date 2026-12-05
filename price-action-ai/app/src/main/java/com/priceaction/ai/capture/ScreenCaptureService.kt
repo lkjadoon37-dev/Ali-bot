@@ -31,6 +31,8 @@ import com.priceaction.ai.analysis.PriceLevelAnalyzer
 import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.PriceLevelSnapshot
 import com.priceaction.ai.analysis.AxisPricePoint
+import com.priceaction.ai.analysis.SwingStructureAnalyzer
+import com.priceaction.ai.analysis.SwingMark
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -39,9 +41,10 @@ class ScreenCaptureService : Service() {
     private var thread: HandlerThread? = null
     private val fastPriceMonitor = FastPriceMonitor()
     @Volatile private var activeLevels = PriceLevelSnapshot()
-    @Volatile private var fullAnalysisRequested = true
+    @Volatile private var fullAnalysisRequested = false
+    @Volatile private var pendingSignalMinute = -1L
+    @Volatile private var lastQueuedSignalMinute = -1L
     private var lastFastMonitorMs = 0L
-    private var lastScheduledFullScanMs = 0L
     private var hudView: TextView? = null
     private var levelOverlay: SupportResistanceOverlayView? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -49,6 +52,7 @@ class ScreenCaptureService : Service() {
     private val engine = PriceActionEngine()
     // Reused across completed M1 candles so the overlay can apply zone hysteresis.
     private val levelAnalyzer = PriceLevelAnalyzer()
+    private val swingAnalyzer = SwingStructureAnalyzer()
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastOcrAttemptMs = 0L
     @Volatile private var ocrInProgress = false
@@ -57,8 +61,20 @@ class ScreenCaptureService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSharedPreferences("price_action", MODE_PRIVATE).edit()
-            .putBoolean("screenConnected", false).apply()
+        val startupPrefs = getSharedPreferences("price_action", MODE_PRIVATE)
+        val startupMinute = System.currentTimeMillis() / 60000L
+        val persistedSignalMinute = startupPrefs.getLong("lastSignalMinute", 0L)
+        // Older builds stored the processing minute rather than the closed-candle minute.
+        val normalizedSignalMinute = minOf(persistedSignalMinute, (startupMinute - 1L).coerceAtLeast(0L))
+        lastQueuedSignalMinute = normalizedSignalMinute
+        startupPrefs.edit()
+            .putBoolean("screenConnected", false)
+            .putLong("lastSignalMinute", normalizedSignalMinute)
+            .putString("direction", "WAIT")
+            .putString("signalOutput", "NO TRADE")
+            .putInt("confidence", 0)
+            .putString("analysisStage", "WAITING FOR NEXT CONFIRMED M1 CLOSE")
+            .apply()
         createChannel()
         startForeground(71, notification("Screen analysis is active"))
         createHud()
@@ -115,49 +131,32 @@ class ScreenCaptureService : Service() {
                 val chart = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
                 try {
                     val prefs = getSharedPreferences("price_action", MODE_PRIVATE)
-                    if (prefs.getBoolean("forceFullAnalysis", false)) {
-                        fullAnalysisRequested = true
-                        fastPriceMonitor.reset()
-                        prefs.edit().putBoolean("forceFullAnalysis", false).apply()
-                    }
-
                     val nowMs = System.currentTimeMillis()
+                    val currentMinute = nowMs / 60000L
+                    val justClosedMinute = currentMinute - 1L
+                    val millisIntoCurrentMinute = nowMs % 60000L
 
-                    // Pair changes do not always produce a support/resistance break.
-                    // Periodically re-read the visible chart so a newly selected pair
-                    // cannot leave the scanner stuck on the previous pair's candle set.
-                    if (!fullAnalysisRequested &&
-                        nowMs - lastScheduledFullScanMs >= FULL_SCAN_REFRESH_MS
+                    // Only a fully closed M1 candle may start screenshot analysis.
+                    // Manual refresh requests are deferred to this same close boundary.
+                    if (justClosedMinute > lastQueuedSignalMinute &&
+                        millisIntoCurrentMinute >= POST_CLOSE_CAPTURE_DELAY_MS
                     ) {
+                        pendingSignalMinute = justClosedMinute
+                        lastQueuedSignalMinute = justClosedMinute
                         fullAnalysisRequested = true
                         fastPriceMonitor.reset()
                         prefs.edit()
+                            .putBoolean("forceFullAnalysis", false)
                             .putString("direction", "WAIT")
+                            .putString("signalOutput", "NO TRADE")
                             .putInt("confidence", 0)
-                            .putString("reasons", "Refreshing visible chart and candle data.")
-                            .putString("reanalysisReason", "PERIODIC CHART REFRESH")
+                            .putString("analysisStage", "M1 CANDLE CLOSED • AUTO SCREENSHOT CAPTURED • ANALYZING")
+                            .putString("reasons", "M1 candle closed. Capturing the post-close chart frame before analysis.")
+                            .putString("reanalysisReason", "M1 CANDLE CLOSE")
+                            .putLong("capturedClosedMinute", justClosedMinute)
                             .apply()
-                        updateHud("CHART REFRESH • RE-SCANNING")
+                        updateHud("M1 CLOSE • AUTO SCREENSHOT CAPTURED")
                     }
-
-                    // Refresh the signal once per new M1 minute. This prevents a
-                    // previous CALL/PUT from remaining visible across later candles.
-                    // The same existing candle engine and S/R analysis are reused.
-                    val currentMinute = nowMs / 60000L
-                    val lastSignalMinute = prefs.getLong("lastSignalMinute", 0L)
-                    if (!fullAnalysisRequested && lastSignalMinute > 0L &&
-                        currentMinute > lastSignalMinute
-                    ) {
-                        fullAnalysisRequested = true
-                        prefs.edit()
-                            .putString("direction", "WAIT")
-                            .putInt("confidence", 0)
-                            .putString("reasons", "New M1 candle detected. Refreshing signal.")
-                            .putString("reanalysisReason", "NEW M1 CANDLE")
-                            .apply()
-                        updateHud("NEW M1 CANDLE • RE-ANALYZING")
-                    }
-
                     if (fullAnalysisRequested && !ocrInProgress &&
                         nowMs - lastOcrAttemptMs >= OCR_INTERVAL_MS
                     ) {
@@ -165,8 +164,13 @@ class ScreenCaptureService : Service() {
                         // a confirmed S/R break, or an explicit user refresh.
                         fullAnalysisRequested = false
                         lastOcrAttemptMs = nowMs
-                        lastScheduledFullScanMs = nowMs
+                        val signalMinute = pendingSignalMinute
                         ocrInProgress = true
+                        prefs.edit()
+                            .putString("analysisStage", "AUTO SCREENSHOT • CHART OCR / ANALYSIS IN PROGRESS")
+                            .putLong("analysisScreenshotMs", nowMs)
+                            .apply()
+                        updateHud("SCREENSHOT CAPTURED • ANALYZING CLOSED M1")
                         val analysisBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
                         val imageForOcr = InputImage.fromBitmap(analysisBitmap, 0)
                         textRecognizer.process(imageForOcr)
@@ -292,8 +296,11 @@ class ScreenCaptureService : Service() {
                                     )
                                     .apply()
 
-                                // This is the only candle segmentation pass between
-                                // full-analysis triggers. The final detected bar is live.
+                                // Segment the captured post-close screenshot. The rightmost
+                                // candle is the newly forming bar; the prior bar is closed.
+                                calibrationPrefs.edit()
+                                    .putString("analysisStage", "CHART ANALYSIS • CANDLE / STRUCTURE / S-R")
+                                    .apply()
                                 val candles = sampler.sample(analysisBitmap)
                                 val closedCount = (candles.size - 1).coerceAtLeast(0)
                                 calibrationPrefs.edit()
@@ -317,16 +324,19 @@ class ScreenCaptureService : Service() {
                                         rawHistory.map { calibration.toRealPrice(it) }
                                     } else rawHistory
 
+                                    val analysisCandles = history + closed
                                     val signal = engine.analyze(
                                         closed, history, realPriceCalibration
                                     )
-                                    val zones = levelAnalyzer.analyze(history + closed)
+                                    val zones = levelAnalyzer.analyze(analysisCandles)
+                                    val swings = swingAnalyzer.analyze(analysisCandles)
                                     activeLevels = zones
                                     fastPriceMonitor.reset()
                                     mainHandler.post {
                                         if (calibration != null) {
                                             levelOverlay?.update(
-                                                zones, calibration, sampler.plotBounds
+                                                zones, calibration, sampler.plotBounds,
+                                                swings, analysisCandles.size
                                             )
                                         } else {
                                             levelOverlay?.clear()
@@ -352,6 +362,13 @@ class ScreenCaptureService : Service() {
                                         )
                                         .putString("supportZoneWarning", zones.warning)
                                         .putString("direction", signal.direction.name)
+                                        .putString("signalOutput", if (signal.direction.name == "WAIT") "NO TRADE" else signal.direction.name)
+                                        .putString("analysisStage", "FINAL SIGNAL • " + if (signal.direction.name == "WAIT") "NO TRADE" else signal.direction.name)
+                                        .putString("swingHighs", formatSwingMarks(swings.regularSwingHighs, realPriceCalibration))
+                                        .putString("swingLows", formatSwingMarks(swings.regularSwingLows, realPriceCalibration))
+                                        .putString("extremeSwingHigh", formatSwingMark(swings.extremeSwingHigh, realPriceCalibration))
+                                        .putString("extremeSwingLow", formatSwingMark(swings.extremeSwingLow, realPriceCalibration))
+                                        .putString("swingStructureSummary", swings.summary)
                                         .putInt("confidence", signal.confidence)
                                         .putString(
                                             "reasons",
@@ -381,21 +398,20 @@ class ScreenCaptureService : Service() {
                                         .putInt("supportTouches", signal.supportTouches)
                                         .putInt("resistanceTouches", signal.resistanceTouches)
                                         .putString("levelWarning", if (realPriceCalibration) signal.levelWarning else zones.warning + " • CHART-RELATIVE OVERLAY")
-                                        .putLong(
-                                            "lastSignalMinute",
-                                            System.currentTimeMillis() / 60000L
-                                        )
+                                        .putLong("lastSignalMinute", signalMinute)
                                         .apply()
                                     updateHud(
                                         "FULL ANALYSIS • ${signal.direction.name} " +
                                             "${signal.confidence}% • ${closedCount} CLOSED"
                                     )
-                                    // Do not run OCR/candle segmentation again until
-                                    // a zone break or explicit refresh is requested.
+                                    // The next signal is queued only by the next M1 close.
                                 } else {
                                     calibrationPrefs.edit()
                                         .putString("direction", "WAIT")
+                                        .putString("signalOutput", "NO TRADE")
+                                        .putString("analysisStage", "POST-CLOSE ANALYSIS • NOT ENOUGH CLOSED CANDLES")
                                         .putInt("confidence", 0)
+                                        .putLong("lastSignalMinute", signalMinute)
                                         .putString(
                                             "reasons",
                                             "Not enough closed candles: " +
@@ -442,30 +458,18 @@ class ScreenCaptureService : Service() {
                         }
                         when (reading.confirmedBreak) {
                             FastPriceMonitor.Break.SUPPORT -> {
-                                fullAnalysisRequested = true
                                 prefs.edit()
-                                    .putString("reanalysisReason", "SUPPORT BREAK")
-                                    .putString("direction", "WAIT")
-                                    .putInt("confidence", 0)
-                                    .putString(
-                                        "reasons",
-                                        "Support break confirmed. Refreshing chart analysis."
-                                    )
+                                    .putString("reanalysisReason", "SUPPORT BREAK • NEXT M1 CLOSE")
+                                    .putString("intrabarStructureEvent", "SUPPORT BREAK DETECTED • SIGNAL HELD UNTIL M1 CLOSE")
                                     .apply()
-                                updateHud("SUPPORT BREAK • RE-ANALYZING")
+                                updateHud("SUPPORT BREAK • WAITING FOR M1 CLOSE")
                             }
                             FastPriceMonitor.Break.RESISTANCE -> {
-                                fullAnalysisRequested = true
                                 prefs.edit()
-                                    .putString("reanalysisReason", "RESISTANCE BREAK")
-                                    .putString("direction", "WAIT")
-                                    .putInt("confidence", 0)
-                                    .putString(
-                                        "reasons",
-                                        "Resistance break confirmed. Refreshing chart analysis."
-                                    )
+                                    .putString("reanalysisReason", "RESISTANCE BREAK • NEXT M1 CLOSE")
+                                    .putString("intrabarStructureEvent", "RESISTANCE BREAK DETECTED • SIGNAL HELD UNTIL M1 CLOSE")
                                     .apply()
-                                updateHud("RESISTANCE BREAK • RE-ANALYZING")
+                                updateHud("RESISTANCE BREAK • WAITING FOR M1 CLOSE")
                             }
                             FastPriceMonitor.Break.NONE -> Unit
                         }
@@ -550,6 +554,17 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    private fun formatSwingMark(mark: SwingMark?, calibrated: Boolean): String {
+        if (mark == null) return "Not detected"
+        val price = if (calibrated) String.format(java.util.Locale.US, "%.6f", mark.price) else "chart-relative"
+        return mark.kind + " " + price + " • " + mark.structure + " • " + mark.bias + " • " + mark.context
+    }
+
+    private fun formatSwingMarks(marks: List<SwingMark>, calibrated: Boolean): String {
+        if (marks.isEmpty()) return "No confirmed pivots"
+        return marks.joinToString(" | ") { formatSwingMark(it, calibrated) }
+    }
+
     private fun updateHud(value: String) {
         mainHandler.post { hudView?.text = "PRICE ACTION AI  •  $value" }
     }
@@ -612,8 +627,7 @@ class ScreenCaptureService : Service() {
         private const val MIN_CLOSED_CANDLES = 15
         private const val MAX_HISTORY_CANDLES = 120
         private const val OCR_INTERVAL_MS = 2500L
-        // Re-scan often enough to notice pair changes even when no S/R break occurs.
-        private const val FULL_SCAN_REFRESH_MS = 12_000L
+        private const val POST_CLOSE_CAPTURE_DELAY_MS = 1500L
         private const val FAST_MONITOR_INTERVAL_MS = 250L
         private const val AXIS_LEFT_FRACTION = 0.80f
         private const val AXIS_RIGHT_FRACTION = 0.995f
