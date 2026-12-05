@@ -160,8 +160,7 @@ class ScreenCaptureService : Service() {
                     if (fullAnalysisRequested && !ocrInProgress &&
                         nowMs - lastOcrAttemptMs >= OCR_INTERVAL_MS
                     ) {
-                        // Full image/OCR/candle analysis runs only on first start,
-                        // a confirmed S/R break, or an explicit user refresh.
+                        // This branch is entered only for a minute that has fully closed.
                         fullAnalysisRequested = false
                         lastOcrAttemptMs = nowMs
                         val signalMinute = pendingSignalMinute
@@ -421,7 +420,7 @@ class ScreenCaptureService : Service() {
                                     updateHud(
                                         "WAIT • $closedCount/$MIN_CLOSED_CANDLES CLOSED CANDLES"
                                     )
-                                    fullAnalysisRequested = true
+                                    fullAnalysisRequested = false
                                 }
                             }
                             .addOnFailureListener { error ->
@@ -430,8 +429,13 @@ class ScreenCaptureService : Service() {
                                         "calibration_status",
                                         "OCR ERROR: ${error.javaClass.simpleName}"
                                     )
+                                    .putString("direction", "WAIT")
+                                    .putString("signalOutput", "NO TRADE")
+                                    .putString("analysisStage", "POST-CLOSE ANALYSIS FAILED • WAITING FOR NEXT M1 CLOSE")
+                                    .putInt("confidence", 0)
+                                    .putLong("lastSignalMinute", signalMinute)
                                     .apply()
-                                fullAnalysisRequested = true
+                                fullAnalysisRequested = false
                             }
                             .addOnCompleteListener {
                                 analysisBitmap.recycle()
