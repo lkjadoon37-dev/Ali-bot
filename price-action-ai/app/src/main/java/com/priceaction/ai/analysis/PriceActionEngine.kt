@@ -149,7 +149,7 @@ class PriceActionEngine(
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
-            conflictingLevelSetups -> Direction.WAIT
+            conflictingLevelSetups || momentumConflict -> Direction.WAIT
             bullishConfirmed && !bearishConfirmed -> Direction.CALL
             bearishConfirmed && !bullishConfirmed -> Direction.PUT
             else -> Direction.WAIT
