@@ -70,23 +70,29 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             ) return
             val firstY = y(upper) ?: return
             val secondY = y(lower) ?: return
-            val clipped = clampOverlayZone(firstY, secondY, top, bottom) ?: return
-            val zoneTop = clipped.top
-            val zoneBottom = clipped.bottom
+            val rawTop = minOf(firstY, secondY)
+            val rawBottom = maxOf(firstY, secondY)
+            val clipped = clampOverlayZone(firstY, secondY, top, bottom)
 
             val color = if (support) SUPPORT_COLOR else RESISTANCE_COLOR
-            fillPaint.color = (color and 0x00FFFFFF) or 0x26000000
-            canvas.drawRect(left, zoneTop, right, zoneBottom, fillPaint)
-
-            val centerY = y(center)
-            if (centerY != null && centerY >= top && centerY <= bottom) {
-                linePaint.color = color
-                canvas.drawLine(left, centerY, right, centerY, linePaint)
-                val label = levelLabel + "  " + touches + "T  " + strength
-                textPaint.color = color
-                val labelY = (centerY - 8f).coerceIn(top + 26f, bottom - 8f)
-                canvas.drawText(label, left + 10f, labelY, textPaint)
+            if (clipped != null) {
+                fillPaint.color = (color and 0x00FFFFFF) or 0x26000000
+                canvas.drawRect(left, clipped.top, right, clipped.bottom, fillPaint)
             }
+
+            // Keep extreme wick levels visible when their mapped Y falls just
+            // outside the plot: pin the marking to the nearest chart boundary.
+            val centerY = y(center)?.coerceIn(top, bottom) ?: when {
+                rawBottom < top -> top
+                rawTop > bottom -> bottom
+                else -> return
+            }
+            linePaint.color = color
+            canvas.drawLine(left, centerY, right, centerY, linePaint)
+            val label = levelLabel + "  " + touches + "T  " + strength
+            textPaint.color = color
+            val labelY = (centerY - 8f).coerceIn(top + 26f, bottom - 8f)
+            canvas.drawText(label, left + 10f, labelY, textPaint)
         }
 
         if (snapshot.supportZones.isNotEmpty()) {
