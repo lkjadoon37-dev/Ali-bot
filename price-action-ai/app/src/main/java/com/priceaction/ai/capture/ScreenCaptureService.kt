@@ -150,8 +150,8 @@ class ScreenCaptureService : Service() {
                             .putString("direction", "WAIT")
                             .putString("signalOutput", "NO TRADE")
                             .putInt("confidence", 0)
-                            .putString("analysisStage", "M1 CANDLE CLOSED • AUTO SCREENSHOT CAPTURED • ANALYZING")
-                            .putString("reasons", "M1 candle closed. Capturing the post-close chart frame before analysis.")
+                            .putString("analysisStage", "M1 CANDLE CLOSED • SCREENSHOT QUEUED")
+                            .putString("reasons", "M1 candle closed. Waiting to capture the post-close chart frame.")
                             .putString("reanalysisReason", "M1 CANDLE CLOSE")
                             .putLong("capturedClosedMinute", justClosedMinute)
                             .apply()
@@ -165,12 +165,12 @@ class ScreenCaptureService : Service() {
                         lastOcrAttemptMs = nowMs
                         val signalMinute = pendingSignalMinute
                         ocrInProgress = true
+                        val analysisBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
                         prefs.edit()
-                            .putString("analysisStage", "AUTO SCREENSHOT • CHART OCR / ANALYSIS IN PROGRESS")
+                            .putString("analysisStage", "AUTO SCREENSHOT CAPTURED • CHART OCR / ANALYSIS IN PROGRESS")
                             .putLong("analysisScreenshotMs", nowMs)
                             .apply()
                         updateHud("SCREENSHOT CAPTURED • ANALYZING CLOSED M1")
-                        val analysisBitmap = chart.copy(Bitmap.Config.ARGB_8888, false)
                         val imageForOcr = InputImage.fromBitmap(analysisBitmap, 0)
                         textRecognizer.process(imageForOcr)
                             .addOnSuccessListener { visionText ->
