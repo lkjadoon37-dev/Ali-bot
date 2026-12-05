@@ -138,6 +138,37 @@ class PriceActionEngine(
         if(levels.supportBreakConfirmed)reasons+="Support break confirmed by two consecutive closed candles"
         if(levels.resistanceBreakConfirmed)reasons+="Resistance break confirmed by two consecutive closed candles"
         val conflictingLevelSetups=bullishLevelSetup&&bearishLevelSetup
+
+        // Strict multi-factor confirmation gate. A single candle or a two-candle
+        // sequence can describe a pattern, but cannot independently trigger CALL/PUT.
+        val confirmationCandles = (previous + current).takeLast(12)
+        val trendCandles = confirmationCandles.takeLast(8)
+        val trendRises = trendCandles.zipWithNext().count { (a, b) -> b.close > a.close }
+        val trendFalls = trendCandles.zipWithNext().count { (a, b) -> b.close < a.close }
+        val bullishTrendConfirmation = confirmationCandles.size >= 12 &&
+            trendCandles.size == 8 && trendRises >= 4 && trendCandles.last().close > trendCandles.first().close
+        val bearishTrendConfirmation = confirmationCandles.size >= 12 &&
+            trendCandles.size == 8 && trendFalls >= 4 && trendCandles.last().close < trendCandles.first().close
+        val priorRange = previous.takeLast(8)
+        val bullishBreakoutConfirmation = priorRange.size == 8 && current.close > priorRange.maxOf { it.high }
+        val bearishBreakoutConfirmation = priorRange.size == 8 && current.close < priorRange.minOf { it.low }
+        val bullishPatternConfirmation = patterns.any { it.side > 0 && it.weight >= 16.0 }
+        val bearishPatternConfirmation = patterns.any { it.side < 0 && it.weight >= 16.0 }
+        val bullishLevelConfirmation = bullishLevelSetup || levels.resistanceBreakConfirmed ||
+            roundEvent == "ROUND NUMBER BREAK UP"
+        val bearishLevelConfirmation = bearishLevelSetup || levels.supportBreakConfirmed ||
+            roundEvent == "ROUND NUMBER BREAK DOWN"
+        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum,
+            bullishBreakoutConfirmation, bullishPatternConfirmation, bullishLevelConfirmation).count { it }
+        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum,
+            bearishBreakoutConfirmation, bearishPatternConfirmation, bearishLevelConfirmation).count { it }
+        val bullishConfirmed = confirmationCandles.size >= 12 && bullishVotes >= 3 &&
+            bull >= 38.0 && bull - bear >= 30.0
+        val bearishConfirmed = confirmationCandles.size >= 12 && bearishVotes >= 3 &&
+            bear >= 38.0 && bear - bull >= 30.0
+        reasons += "Confirmation check: BUY $bullishVotes/5, SELL $bearishVotes/5 independent factors; minimum 3/5 and 12 closed candles"
+        if (!bullishConfirmed && !bearishConfirmed)
+            reasons += "WAIT: full multi-factor confirmation is incomplete or conflicting"
         if(conflictingLevelSetups)reasons+="Conflicting support/resistance reactions: WAIT"
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
@@ -145,13 +176,9 @@ class PriceActionEngine(
         val difference = bull - bear
         val direction = when {
             conflictingLevelSetups -> Direction.WAIT
-            bullishLevelSetup -> Direction.CALL
-            bearishLevelSetup -> Direction.PUT
             hasUnconfirmedReversal -> Direction.WAIT
-            strongBullMomentum && difference >= 20.0 -> Direction.CALL
-            strongBearMomentum && difference <= -20.0 -> Direction.PUT
-            difference >= 30.0 && bull >= 38.0 -> Direction.CALL
-            difference <= -30.0 && bear >= 38.0 -> Direction.PUT
+            bullishConfirmed && !bearishConfirmed -> Direction.CALL
+            bearishConfirmed && !bullishConfirmed -> Direction.PUT
             else -> Direction.WAIT
         }
         // Confidence is a rule-strength estimate, not a measured win probability.
@@ -313,6 +340,23 @@ class PriceActionEngine(
             val neck = prior.subList((a.index+1).coerceAtMost(prior.size), b.index.coerceAtMost(prior.size)).maxOfOrNull { it.high }
             if (abs(a.price-b.price) <= tolerance && neck != null && current.close > neck)
                 out += Pattern("DOUBLE BOTTOM", 1, 28.0, "Two similar swing lows confirmed by a close above the neckline")
+        }
+
+        if (highs.size >= 3) {
+            val h = highs.takeLast(3)
+            val n1 = prior.subList((h[0].index + 1).coerceAtMost(prior.size), h[1].index.coerceAtMost(prior.size)).minOfOrNull { it.low }
+            val n2 = prior.subList((h[1].index + 1).coerceAtMost(prior.size), h[2].index.coerceAtMost(prior.size)).minOfOrNull { it.low }
+            if (abs(h[0].price - h[1].price) <= tolerance && abs(h[1].price - h[2].price) <= tolerance &&
+                n1 != null && n2 != null && current.close < minOf(n1, n2))
+                out += Pattern("TRIPLE TOP", -1, 32.0, "Three similar swing highs confirmed by a close below both intervening lows")
+        }
+        if (lows.size >= 3) {
+            val l = lows.takeLast(3)
+            val n1 = prior.subList((l[0].index + 1).coerceAtMost(prior.size), l[1].index.coerceAtMost(prior.size)).maxOfOrNull { it.high }
+            val n2 = prior.subList((l[1].index + 1).coerceAtMost(prior.size), l[2].index.coerceAtMost(prior.size)).maxOfOrNull { it.high }
+            if (abs(l[0].price - l[1].price) <= tolerance && abs(l[1].price - l[2].price) <= tolerance &&
+                n1 != null && n2 != null && current.close > maxOf(n1, n2))
+                out += Pattern("TRIPLE BOTTOM", 1, 32.0, "Three similar swing lows confirmed by a close above both intervening highs")
         }
         val five = pivots.takeLast(5)
         if (five.size == 5 && five.map { it.high } == listOf(true,false,true,false,true)) {
