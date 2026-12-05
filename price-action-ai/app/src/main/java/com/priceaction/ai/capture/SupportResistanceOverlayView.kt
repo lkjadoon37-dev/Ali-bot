@@ -6,6 +6,8 @@ import android.graphics.Paint
 import android.view.View
 import com.priceaction.ai.analysis.PriceLevelSnapshot
 import com.priceaction.ai.analysis.PriceScaleCalibration
+import com.priceaction.ai.analysis.SwingStructureSnapshot
+import com.priceaction.ai.analysis.SwingMark
 
 /**
  * Transparent S&R-only overlay. Uses the same OCR tick mapping and plot rectangle
@@ -25,11 +27,21 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
     private var snapshot = PriceLevelSnapshot()
     private var calibration: PriceScaleCalibration? = null
     private var bounds: ScreenPlotBounds? = null
+    private var swingSnapshot: SwingStructureSnapshot? = null
+    private var swingCandleCount: Int = 0
 
-    fun update(levels: PriceLevelSnapshot, scale: PriceScaleCalibration?, plot: ScreenPlotBounds?) {
+    fun update(
+        levels: PriceLevelSnapshot,
+        scale: PriceScaleCalibration?,
+        plot: ScreenPlotBounds?,
+        swings: SwingStructureSnapshot? = null,
+        candleCount: Int = 0
+    ) {
         snapshot = levels
         calibration = scale
         bounds = plot
+        swingSnapshot = swings
+        swingCandleCount = candleCount
         invalidate()
     }
 
@@ -37,6 +49,8 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         snapshot = PriceLevelSnapshot()
         calibration = null
         bounds = null
+        swingSnapshot = null
+        swingCandleCount = 0
         invalidate()
     }
 
@@ -113,11 +127,49 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             drawZone(snapshot.resistanceLower, snapshot.resistanceUpper, snapshot.resistancePrice,
                 false, snapshot.resistanceTouches, snapshot.resistanceStrength, "R1")
         }
+        fun drawSwing(mark: SwingMark) {
+            if (swingCandleCount <= 0) return
+            val markerY = y(mark.price)?.coerceIn(top, bottom) ?: return
+            val markerX = (left + ((mark.candleIndex + 0.5f) / swingCandleCount) *
+                (right - left)).coerceIn(left + 12f, right - 12f)
+            val isHigh = mark.kind == "SH" || mark.kind == "ESH"
+            val color = when (mark.kind) {
+                "ESH" -> EXTREME_HIGH_COLOR
+                "ESL" -> EXTREME_LOW_COLOR
+                "SH" -> SWING_HIGH_COLOR
+                else -> SWING_LOW_COLOR
+            }
+            linePaint.color = color
+            linePaint.strokeWidth = if (mark.isExtreme) 2.8f else 1.8f
+            canvas.drawCircle(markerX, markerY, if (mark.isExtreme) 5.5f else 3.5f, linePaint)
+            textPaint.color = color
+            textPaint.textSize = if (mark.isExtreme) 23f else 20f
+            val label = mark.kind + " " + mark.structure
+            val rawLabelY = if (isHigh) markerY - 10f else markerY + 24f
+            val labelY = rawLabelY.coerceIn(top + 22f, bottom - 6f)
+            val labelX = (markerX + 7f).coerceIn(left + 4f, right - 100f)
+            canvas.drawText(label, labelX, labelY, textPaint)
+        }
+
+        swingSnapshot?.let { swings ->
+            swings.regularSwingHighs.forEach(::drawSwing)
+            swings.regularSwingLows.forEach(::drawSwing)
+            swings.extremeSwingHigh?.let(::drawSwing)
+            swings.extremeSwingLow?.let(::drawSwing)
+        }
+
+        textPaint.textSize = 25f
+        linePaint.strokeWidth = 2.2f
+
         canvas.restoreToCount(save)
     }
 
     companion object {
         private const val SUPPORT_COLOR = 0xFF35D6B0.toInt()
         private const val RESISTANCE_COLOR = 0xFFFF6B55.toInt()
+        private const val SWING_HIGH_COLOR = 0xFFFFB74D.toInt()
+        private const val SWING_LOW_COLOR = 0xFF64B5F6.toInt()
+        private const val EXTREME_HIGH_COLOR = 0xFFFF5252.toInt()
+        private const val EXTREME_LOW_COLOR = 0xFF00E676.toInt()
     }
 }
