@@ -155,7 +155,7 @@ class ScreenCaptureService : Service() {
                             .putString("reanalysisReason", "M1 CANDLE CLOSE")
                             .putLong("capturedClosedMinute", justClosedMinute)
                             .apply()
-                        updateHud("M1 CLOSE • AUTO SCREENSHOT CAPTURED")
+                        updateHud("M1 CLOSE • SCREENSHOT QUEUED")
                     }
                     if (fullAnalysisRequested && !ocrInProgress &&
                         nowMs - lastOcrAttemptMs >= OCR_INTERVAL_MS
@@ -400,8 +400,8 @@ class ScreenCaptureService : Service() {
                                         .putLong("lastSignalMinute", signalMinute)
                                         .apply()
                                     updateHud(
-                                        "FULL ANALYSIS • ${signal.direction.name} " +
-                                            "${signal.confidence}% • ${closedCount} CLOSED"
+                                        "FINAL SIGNAL • " + (if (signal.direction.name == "WAIT") "NO TRADE" else signal.direction.name) +
+                                            " • ${signal.confidence}% • ${closedCount} CLOSED"
                                     )
                                     // The next signal is queued only by the next M1 close.
                                 } else {
