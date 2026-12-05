@@ -15,7 +15,7 @@ import kotlin.math.min
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
     private val toleranceRangeFactor: Double = 0.22,
-    private val minimumTouches: Int = 2,
+    private val minimumTouches: Int = 1,
     private val maximumLevelsPerSide: Int = 4
 ) {
     private data class Reaction(
@@ -101,6 +101,25 @@ class PriceLevelAnalyzer(
             }
         }
 
+        // Preserve absolute full-wick extremes even when they occur at the first
+        // or last candle and cannot be confirmed by the two-sided pivot loop.
+        candles.indices.maxByOrNull { candles[it].high }?.let { index ->
+            if (highs.none { it.index == index }) {
+                val c = candles[index]
+                val rejection = c.upperWick / c.range >= 0.38 && c.closeLocation <= 0.38
+                highs += Reaction(index, c.high, if (rejection) 4 else 2, rejection,
+                    max(c.open, c.close), c.high)
+            }
+        }
+        candles.indices.minByOrNull { candles[it].low }?.let { index ->
+            if (lows.none { it.index == index }) {
+                val c = candles[index]
+                val rejection = c.lowerWick / c.range >= 0.38 && c.closeLocation >= 0.62
+                lows += Reaction(index, c.low, if (rejection) 4 else 2, rejection,
+                    c.low, min(c.open, c.close))
+            }
+        }
+
         fun buildZones(points: List<Reaction>, originalRole: LevelRole): List<Zone> {
             val clusters = mutableListOf<MutableList<Reaction>>()
             for (point in points.sortedBy { it.price }) {
@@ -168,9 +187,11 @@ class PriceLevelAnalyzer(
                     }
                 }
 
-                // Every accepted pivot must show a close-based move away from the level.
-                // Wick-only reactions and isolated wick touches are not valid S/R evidence.
-                if (effectiveRejections < unique.size) return@mapNotNull null
+                // A single confirmed swing wick preserves an absolute chart extreme.
+                // Multi-touch clusters retain the existing close-based rejection filter.
+                if (unique.size > 1 && effectiveRejections < unique.size) {
+                    return@mapNotNull null
+                }
 
                 val lastTwo = candles.takeLast(2)
                 val brokeDown = originalRole == LevelRole.SUPPORT &&
@@ -196,7 +217,7 @@ class PriceLevelAnalyzer(
                     spacingScore + recencyScore).coerceIn(0, 100)
 
                 // A level with no proven rejection is not promoted as strong.
-                if (strength < 32) return@mapNotNull null
+                if (strength < 24) return@mapNotNull null
 
                 val distanceScore = 100.0 /
                     (1.0 + abs(current.close - center) / (averageRange * 2.0))
@@ -222,15 +243,28 @@ class PriceLevelAnalyzer(
             }
         }
 
-        val supports = separated
+        val supportCandidates = separated
             .filter { it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance }
             .sortedByDescending { it.price }
-            .take(maximumLevelsPerSide)
-
-        val resistances = separated
+        val resistanceCandidates = separated
             .filter { it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance }
             .sortedBy { it.price }
-            .take(maximumLevelsPerSide)
+
+        // Retain nearest levels plus the farthest true wick extreme on each side.
+        val supports = if (supportCandidates.size <= maximumLevelsPerSide) {
+            supportCandidates
+        } else {
+            (supportCandidates.take((maximumLevelsPerSide - 1).coerceAtLeast(0)) +
+                supportCandidates.minBy { it.price })
+                .distinctBy { it.price }.sortedByDescending { it.price }
+        }
+        val resistances = if (resistanceCandidates.size <= maximumLevelsPerSide) {
+            resistanceCandidates
+        } else {
+            (resistanceCandidates.take((maximumLevelsPerSide - 1).coerceAtLeast(0)) +
+                resistanceCandidates.maxBy { it.price })
+                .distinctBy { it.price }.sortedBy { it.price }
+        }
 
         val support = supports.minByOrNull { abs(current.close - it.price) }
         val resistance = resistances.minByOrNull { abs(current.close - it.price) }
