@@ -15,7 +15,7 @@ import kotlin.math.min
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
     private val toleranceRangeFactor: Double = 0.22,
-    private val minimumTouches: Int = 1,
+    private val minimumTouches: Int = 2,
     private val maximumLevelsPerSide: Int = 4
 ) {
     private data class Reaction(
@@ -76,7 +76,7 @@ class PriceLevelAnalyzer(
                 c.low < candles[i + 1].low &&
                 c.low < candles[i + 2].low
 
-            if (swingHigh || bearReject) {
+            if (swingHigh) {
                 val weight = when {
                     bearReject && swingHigh -> 4
                     bearReject -> 3
@@ -88,7 +88,7 @@ class PriceLevelAnalyzer(
                 )
             }
 
-            if (swingLow || bullReject) {
+            if (swingLow) {
                 val weight = when {
                     bullReject && swingLow -> 4
                     bullReject -> 3
@@ -159,14 +159,18 @@ class PriceLevelAnalyzer(
                         false
                     } else if (originalRole == LevelRole.SUPPORT) {
                         (reaction.index + 1..end).any {
-                            candles[it].high - reaction.price >= averageRange * 0.55
+                            candles[it].close - reaction.price >= averageRange * 0.55
                         }
                     } else {
                         (reaction.index + 1..end).any {
-                            reaction.price - candles[it].low >= averageRange * 0.55
+                            reaction.price - candles[it].close >= averageRange * 0.55
                         }
                     }
                 }
+
+                // Every accepted pivot must show a close-based move away from the level.
+                // Wick-only reactions and isolated wick touches are not valid S/R evidence.
+                if (effectiveRejections < unique.size) return@mapNotNull null
 
                 val lastTwo = candles.takeLast(2)
                 val brokeDown = originalRole == LevelRole.SUPPORT &&
