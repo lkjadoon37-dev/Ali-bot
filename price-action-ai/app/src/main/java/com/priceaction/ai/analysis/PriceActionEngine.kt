@@ -45,32 +45,17 @@ class PriceActionEngine(
         val trendDown = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close < a.close } >= 2
         val patterns = detectPatterns(current, previous, trendUp, trendDown) + detectChartPatterns(current, previous)
         val reversalPatterns = setOf("BULLISH ENGULFING","BEARISH ENGULFING","HAMMER","HANGING MAN","INVERTED HAMMER","SHOOTING STAR","BULLISH HARAMI","BEARISH HARAMI","PIERCING LINE","DARK CLOUD COVER","TWEEZER BOTTOM","TWEEZER TOP","MORNING STAR","EVENING STAR","OUTSIDE BAR","DRAGONFLY DOJI","GRAVESTONE DOJI","THREE INSIDE UP","THREE INSIDE DOWN","THREE OUTSIDE UP","THREE OUTSIDE DOWN","BULLISH ABANDONED BABY","BEARISH ABANDONED BABY")
-        patterns.filterNot{it.name in reversalPatterns}.forEach{p->
-            if(p.side>0)bull+=p.weight else if(p.side<0)bear+=p.weight
-            reasons+="${p.name}: ${p.note}"
-            if(p.weight>=18.0||candleType=="MIXED")candleType=p.name
+        // A pattern is actionable on the candle that completes it. That candle
+        // must be fully closed; do not wait for an additional confirmation candle.
+        patterns.forEach { p ->
+            if (p.side > 0) bull += p.weight else if (p.side < 0) bear += p.weight
+            reasons += p.name + ": " + p.note
+            if (p.weight >= 16.0 || candleType == "MIXED") candleType = p.name
         }
-        val hasUnconfirmedReversal=patterns.any{it.name in reversalPatterns}
-        patterns.filter{it.name in reversalPatterns}.forEach{reasons+="${it.name}: detected; waiting for the NEXT fully closed candle to confirm reversal"}
-        val patternCandle=previous.lastOrNull()
-        if(patternCandle!=null&&previous.size>=2){
-            val found=detectPatterns(patternCandle,previous.dropLast(1),trendUp,trendDown)
-            if(found.any{it.name=="BULLISH ENGULFING"}&&current.bullish&&current.close>patternCandle.high){
-                bull+=28.0;reasons+="Bullish engulfing confirmed by next closed candle above pattern high";candleType="CONFIRMED BULLISH ENGULFING"
-            }
-            if(found.any{it.name=="BEARISH ENGULFING"}&&current.bearish&&current.close<patternCandle.low){
-                bear+=28.0;reasons+="Bearish engulfing confirmed by next closed candle below pattern low";candleType="CONFIRMED BEARISH ENGULFING"
-            }
-            val otherBullishReversal=found.any{it.name in reversalPatterns&&it.side>0&&it.name!="BULLISH ENGULFING"}
-            val otherBearishReversal=found.any{it.name in reversalPatterns&&it.side<0&&it.name!="BEARISH ENGULFING"}
-            if(otherBullishReversal&&current.bullish&&current.close>patternCandle.high){
-                bull+=22.0;reasons+="Bullish reversal pattern confirmed by next closed candle above pattern high";candleType="CONFIRMED BULLISH REVERSAL"
-            }
-            if(otherBearishReversal&&current.bearish&&current.close<patternCandle.low){
-                bear+=22.0;reasons+="Bearish reversal pattern confirmed by next closed candle below pattern low";candleType="CONFIRMED BEARISH REVERSAL"
-            }
-        }
-
+        val hasBullishCompletedPattern = patterns.any { it.side > 0 && it.weight >= 16.0 }
+        val hasBearishCompletedPattern = patterns.any { it.side < 0 && it.weight >= 16.0 }
+        if (hasBullishCompletedPattern) reasons += "BUY setup completed on this closed candle"
+        if (hasBearishCompletedPattern) reasons += "SELL setup completed on this closed candle"
         // Recent closed-candle sequence is stronger context than an isolated old pattern.
         // Momentum is one weighted factor only; mixed colours in the latest candles do not force WAIT.
         val sequence = (previous + current).takeLast(5)
@@ -139,36 +124,25 @@ class PriceActionEngine(
         if(levels.resistanceBreakConfirmed)reasons+="Resistance break confirmed by two consecutive closed candles"
         val conflictingLevelSetups=bullishLevelSetup&&bearishLevelSetup
 
-        // Strict multi-factor confirmation gate. A single candle or a two-candle
-        // sequence can describe a pattern, but cannot independently trigger CALL/PUT.
+        // Trigger on the exact closed candle that completes a strong pattern.
+        // Do not impose an arbitrary 12-candle wait or require a later candle.
         val confirmationCandles = (previous + current).takeLast(12)
         val trendCandles = confirmationCandles.takeLast(8)
         val trendRises = trendCandles.zipWithNext().count { (a, b) -> b.close > a.close }
         val trendFalls = trendCandles.zipWithNext().count { (a, b) -> b.close < a.close }
-        val bullishTrendConfirmation = confirmationCandles.size >= 12 &&
-            trendCandles.size == 8 && trendRises >= 4 && trendCandles.last().close > trendCandles.first().close
-        val bearishTrendConfirmation = confirmationCandles.size >= 12 &&
-            trendCandles.size == 8 && trendFalls >= 4 && trendCandles.last().close < trendCandles.first().close
+        val bullishTrendConfirmation = trendCandles.size >= 5 && trendRises >= 2 && trendCandles.last().close > trendCandles.first().close
+        val bearishTrendConfirmation = trendCandles.size >= 5 && trendFalls >= 2 && trendCandles.last().close < trendCandles.first().close
         val priorRange = previous.takeLast(8)
-        val bullishBreakoutConfirmation = priorRange.size == 8 && current.close > priorRange.maxOf { it.high }
-        val bearishBreakoutConfirmation = priorRange.size == 8 && current.close < priorRange.minOf { it.low }
-        val bullishPatternConfirmation = patterns.any { it.side > 0 && it.weight >= 16.0 }
-        val bearishPatternConfirmation = patterns.any { it.side < 0 && it.weight >= 16.0 }
-        val bullishLevelConfirmation = bullishLevelSetup || levels.resistanceBreakConfirmed ||
-            roundEvent == "ROUND NUMBER BREAK UP"
-        val bearishLevelConfirmation = bearishLevelSetup || levels.supportBreakConfirmed ||
-            roundEvent == "ROUND NUMBER BREAK DOWN"
-        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum,
-            bullishBreakoutConfirmation, bullishPatternConfirmation, bullishLevelConfirmation).count { it }
-        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum,
-            bearishBreakoutConfirmation, bearishPatternConfirmation, bearishLevelConfirmation).count { it }
-        val bullishConfirmed = confirmationCandles.size >= 12 && bullishVotes >= 3 &&
-            bull >= 38.0 && bull - bear >= 30.0
-        val bearishConfirmed = confirmationCandles.size >= 12 && bearishVotes >= 3 &&
-            bear >= 38.0 && bear - bull >= 30.0
-        reasons += "Confirmation check: BUY $bullishVotes/5, SELL $bearishVotes/5 independent factors; minimum 3/5 and 12 closed candles"
-        if (!bullishConfirmed && !bearishConfirmed)
-            reasons += "WAIT: full multi-factor confirmation is incomplete or conflicting"
+        val bullishBreakoutConfirmation = priorRange.isNotEmpty() && current.close > priorRange.maxOf { it.high }
+        val bearishBreakoutConfirmation = priorRange.isNotEmpty() && current.close < priorRange.minOf { it.low }
+        val bullishLevelConfirmation = bullishLevelSetup || levels.resistanceBreakConfirmed || roundEvent == "ROUND NUMBER BREAK UP"
+        val bearishLevelConfirmation = bearishLevelSetup || levels.supportBreakConfirmed || roundEvent == "ROUND NUMBER BREAK DOWN"
+        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum, bullishBreakoutConfirmation, hasBullishCompletedPattern, bullishLevelConfirmation).count { it }
+        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum, bearishBreakoutConfirmation, hasBearishCompletedPattern, bearishLevelConfirmation).count { it }
+        val bullishConfirmed = (hasBullishCompletedPattern && bull - bear >= 8.0) || (strongBullMomentum && bullishVotes >= 2 && bull - bear >= 24.0) || (bullishLevelSetup && bullishVotes >= 2 && bull - bear >= 24.0)
+        val bearishConfirmed = (hasBearishCompletedPattern && bear - bull >= 8.0) || (strongBearMomentum && bearishVotes >= 2 && bear - bull >= 24.0) || (bearishLevelSetup && bearishVotes >= 2 && bear - bull >= 24.0)
+        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/5, SELL " + bearishVotes + "/5 factors"
+        if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: no completed pattern or sufficient same-candle confirmation"
         if(conflictingLevelSetups)reasons+="Conflicting support/resistance reactions: WAIT"
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
@@ -176,7 +150,6 @@ class PriceActionEngine(
         val difference = bull - bear
         val direction = when {
             conflictingLevelSetups -> Direction.WAIT
-            hasUnconfirmedReversal -> Direction.WAIT
             bullishConfirmed && !bearishConfirmed -> Direction.CALL
             bearishConfirmed && !bullishConfirmed -> Direction.PUT
             else -> Direction.WAIT
