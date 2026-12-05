@@ -29,7 +29,7 @@ import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.IntrabarPressureTracker
 class ScreenCaptureService:Service(){
  private var projection:MediaProjection?=null;private var display:VirtualDisplay?=null;private var reader:ImageReader?=null;private var thread:HandlerThread?=null
- private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker()
+ private var lastDeviceMinute=-1L;private var lastProcessedElapsed=0L;private var lastOcrElapsed=0L;@Volatile private var axisOcrBusy=false;private val axisOcr=PriceAxisOcr();private var hudView:TextView?=null;private val mainHandler=Handler(Looper.getMainLooper());private val sampler=ScreenCandleSampler();private val engine=PriceActionEngine();private val pressureTracker=IntrabarPressureTracker();private val qualityGate=CandleDataQualityGate()
  override fun onBind(intent:Intent?):IBinder?=null
  override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
   createChannel();startForeground(71,notification("Screen analysis is active"));createHud()
@@ -55,9 +55,32 @@ class ScreenCaptureService:Service(){
     bitmap=Bitmap.createBitmap(image.width+padding/pixel,image.height,Bitmap.Config.ARGB_8888);bitmap.copyPixelsFromBuffer(buffer)
     val chart=Bitmap.createBitmap(bitmap,0,0,image.width,image.height)
     try{
-     val candles=sampler.sample(chart);val now=System.currentTimeMillis()/60000L;val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
+     val now=System.currentTimeMillis()/60000L;val sampledCandles=sampler.sample(chart);val candles=sampledCandles.mapIndexed{index,candle->candle.copy(startTimeMillis=(now-(sampledCandles.size-1-index))*60000L)};val prefs=getSharedPreferences("price_action",MODE_PRIVATE)
+     if(!axisOcrBusy && elapsed-lastOcrElapsed>=3000L){
+      lastOcrElapsed=elapsed;axisOcrBusy=true
+      val axisLeft=(image.width*0.82f).toInt().coerceIn(0,image.width-2)
+      val axisTop=(image.height*0.14f).toInt().coerceIn(0,image.height-2)
+      val axisBottom=(image.height*0.78f).toInt().coerceIn(axisTop+1,image.height)
+      val axisCrop=Bitmap.createBitmap(chart,axisLeft,axisTop,image.width-axisLeft,axisBottom-axisTop)
+      axisOcr.read(axisCrop){ticks->
+       axisOcrBusy=false
+       val globalTicks=ticks.map{PriceAxisTick(it.price,axisTop+it.centerY)}
+       val fit=PriceAxisCalibrationMapper.fit(globalTicks,axisTop,axisBottom)
+       if(fit!=null){
+        prefs.edit()
+         .putString("calibration_top",fit.topPrice.toString())
+         .putString("calibration_bottom",fit.bottomPrice.toString())
+         .putInt("axisTicksDetected",fit.tickCount)
+         .putString("axisCalibrationFitError",fit.fitError.toString())
+         .putBoolean("axisOcrCalibrated",true)
+         .apply()
+       }else{
+        prefs.edit().putBoolean("axisOcrCalibrated",false).putString("axisCalibrationStatus","OCR ticks rejected: inconsistent scale").apply()
+       }
+      }
+     }
      if(lastDeviceMinute==-1L){lastDeviceMinute=now;if(candles.isNotEmpty())pressureTracker.update(candles.last())} else if(now!=lastDeviceMinute){
-      if(candles.size>=2){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
+      if(qualityGate.validate(candles).valid){val prefsNow=getSharedPreferences("price_action",MODE_PRIVATE)
        val top=prefsNow.getString("calibration_top","")?.toDoubleOrNull()
        val bottom=prefsNow.getString("calibration_bottom","")?.toDoubleOrNull()
        val step=prefsNow.getString("calibration_step","0.005")?.toDoubleOrNull()?:0.005
@@ -68,9 +91,9 @@ class ScreenCaptureService:Service(){
        val history=if(calibration!=null) rawHistory.map{calibration.toRealPrice(it)} else rawHistory
        val pressure=pressureTracker.snapshot()
        val s=PriceActionEngine(roundStep=calibration?.roundStep?:step).analyze(closed,history,calibration!=null,pressure)
-       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
+       prefs.edit().putString("direction",s.direction.name).putInt("confidence",s.confidence).putString("reasons",s.reasons.joinToString(" • ")).putString("candleType",s.candleType).putString("roundNumberEvent",s.roundNumberEvent).putString("latestClosePrice",if(calibration!=null)closed.close.toString() else "NOT CALIBRATED").putLong("latestCandleTime",closed.startTimeMillis).putString("candleTimeSource","Estimated from M1 chart order and phone clock").putString("dataQuality","OK").putBoolean("roundNumberActive",calibration!=null).putInt("buy",s.buyingPressure).putInt("sell",s.sellingPressure).putLong("lastSignalMinute",now).apply()
        updateHud(s.direction.name+"  "+s.confidence+"%  •  "+s.candleType)
-      }else {prefs.edit().putString("direction","WAIT").putString("reasons","Not enough candles at minute boundary").putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  NOT ENOUGH CANDLES")}
+      }else {val quality=qualityGate.validate(candles);prefs.edit().putString("direction","WAIT").putString("reasons",quality.reason+" • Signal blocked by data-quality gate").putString("dataQuality",quality.reason).putLong("lastSignalMinute",now).apply();updateHud("WAIT  •  "+quality.reason)}
       lastDeviceMinute=now
       pressureTracker.reset();if(candles.isNotEmpty())pressureTracker.update(candles.last())
      } else if(candles.isNotEmpty()) {
@@ -94,8 +117,8 @@ class ScreenCaptureService:Service(){
   }
  }
  private fun updateHud(value:String){mainHandler.post{hudView?.text="PRICE ACTION AI  •  "+value}}
- private fun stopCapture(){mainHandler.post{hudView?.let{runCatching{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)}};hudView=null};reader?.setOnImageAvailableListener(null,null);display?.release();display=null;reader?.close();reader=null;projection?.stop();projection=null;thread?.quitSafely();thread=null}
- override fun onDestroy(){stopCapture();super.onDestroy()}
+ private fun stopCapture(){getSharedPreferences("price_action",MODE_PRIVATE).edit().putBoolean("screenConnected",false).apply();mainHandler.post{hudView?.let{runCatching{(getSystemService(WINDOW_SERVICE) as WindowManager).removeView(it)}};hudView=null};reader?.setOnImageAvailableListener(null,null);display?.release();display=null;reader?.close();reader=null;projection?.stop();projection=null;thread?.quitSafely();thread=null}
+ override fun onDestroy(){stopCapture();axisOcr.close();super.onDestroy()}
  private fun createChannel(){if(Build.VERSION.SDK_INT>=26){val c=NotificationChannel("pa_capture","Price Action screen capture",NotificationManager.IMPORTANCE_LOW);(getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(c)}}
  private fun notification(text:String):Notification{val b=if(Build.VERSION.SDK_INT>=26)Notification.Builder(this,"pa_capture")else Notification.Builder(this);return b.setContentTitle("Price Action AI").setContentText(text).setSmallIcon(android.R.drawable.ic_menu_view).build()}
 }
