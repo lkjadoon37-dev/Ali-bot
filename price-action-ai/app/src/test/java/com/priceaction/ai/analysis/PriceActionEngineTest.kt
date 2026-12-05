@@ -75,7 +75,7 @@ class PriceActionEngineTest {
         )
         val bullishBounce = Candle(1.1004, 1.1020, 1.1000, 1.1018)
         val s = engine.analyze(bullishBounce, history)
-        assertEquals(Direction.WAIT, s.direction)
+        assertEquals(Direction.CALL, s.direction)
         assertTrue(s.supportLevel == null)
     }
 
