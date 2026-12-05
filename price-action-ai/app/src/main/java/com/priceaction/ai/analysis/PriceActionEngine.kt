@@ -43,8 +43,8 @@ class PriceActionEngine(
         val history = previous.takeLast(5)
         val trendUp = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close > a.close } >= 2
         val trendDown = history.size >= 3 && history.zipWithNext().count { (a, b) -> b.close < a.close } >= 2
-        val patterns = detectPatterns(current, previous, trendUp, trendDown)
-        val reversalPatterns = setOf("BULLISH ENGULFING","BEARISH ENGULFING","HAMMER","HANGING MAN","INVERTED HAMMER","SHOOTING STAR","BULLISH HARAMI","BEARISH HARAMI","PIERCING LINE","DARK CLOUD COVER","TWEEZER BOTTOM","TWEEZER TOP","MORNING STAR","EVENING STAR","OUTSIDE BAR")
+        val patterns = detectPatterns(current, previous, trendUp, trendDown) + detectChartPatterns(current, previous)
+        val reversalPatterns = setOf("BULLISH ENGULFING","BEARISH ENGULFING","HAMMER","HANGING MAN","INVERTED HAMMER","SHOOTING STAR","BULLISH HARAMI","BEARISH HARAMI","PIERCING LINE","DARK CLOUD COVER","TWEEZER BOTTOM","TWEEZER TOP","MORNING STAR","EVENING STAR","OUTSIDE BAR","DRAGONFLY DOJI","GRAVESTONE DOJI","THREE INSIDE UP","THREE INSIDE DOWN","THREE OUTSIDE UP","THREE OUTSIDE DOWN","BULLISH ABANDONED BABY","BEARISH ABANDONED BABY")
         patterns.filterNot{it.name in reversalPatterns}.forEach{p->
             if(p.side>0)bull+=p.weight else if(p.side<0)bear+=p.weight
             reasons+="${p.name}: ${p.note}"
@@ -192,6 +192,8 @@ class PriceActionEngine(
             else add("UPPER-WICK STAR SHAPE", 0, 0.0, "Star-like shape without clear trend context")
         } else if (tinyBody) {
             when {
+                lower >= 0.62 && upper <= 0.12 -> add("DRAGONFLY DOJI", if (trendDown) 1 else 0, 18.0, "Doji with a long lower shadow after a decline")
+                upper >= 0.62 && lower <= 0.12 -> add("GRAVESTONE DOJI", if (trendUp) -1 else 0, 18.0, "Doji with a long upper shadow after a rise")
                 upper >= 0.30 && lower >= 0.30 -> add("LONG-LEGGED DOJI", 0, 0.0, "Strong indecision with long shadows")
                 else -> add("DOJI", 0, 0.0, "Open and close are almost equal")
             }
@@ -222,6 +224,30 @@ class PriceActionEngine(
             val tolerance = maxOf(p.range, c.range) * 0.08
             if (abs(c.low - p.low) <= tolerance && trendDown) add("TWEEZER BOTTOM", 1, 16.0, "Two candles test nearly the same low")
             if (abs(c.high - p.high) <= tolerance && trendUp) add("TWEEZER TOP", -1, 16.0, "Two candles test nearly the same high")
+            if (p2 != null) {
+                val p2High = maxOf(p2.open, p2.close)
+                val p2Low = minOf(p2.open, p2.close)
+                val pHigh = maxOf(p.open, p.close)
+                val pLow = minOf(p.open, p.close)
+                val insideBody = pHigh < p2High && pLow > p2Low
+                if (p2.bearish && insideBody && p.bullish && c.bullish && c.close > p2High)
+                    add("THREE INSIDE UP", 1, 24.0, "Bullish harami followed by a bullish close above the first candle body")
+                if (p2.bullish && insideBody && p.bearish && c.bearish && c.close < p2Low)
+                    add("THREE INSIDE DOWN", -1, 24.0, "Bearish harami followed by a bearish close below the first candle body")
+                val engulfed = pLow <= p2Low && pHigh >= p2High
+                if (p2.bearish && p.bullish && engulfed && c.bullish && c.close > p.high)
+                    add("THREE OUTSIDE UP", 1, 26.0, "Bullish engulfing followed by a confirming bullish candle")
+                if (p2.bullish && p.bearish && engulfed && c.bearish && c.close < p.low)
+                    add("THREE OUTSIDE DOWN", -1, 26.0, "Bearish engulfing followed by a confirming bearish candle")
+                if (p.bodyRatio <= 0.10) {
+                    if (p2.bearish && c.bullish && p.high < minOf(p2.open, p2.close) &&
+                        c.low > maxOf(p2.open, p2.close))
+                        add("BULLISH ABANDONED BABY", 1, 28.0, "Down-gap doji followed by an up-gap bullish candle")
+                    if (p2.bullish && c.bearish && p.low > maxOf(p2.open, p2.close) &&
+                        c.high < minOf(p2.open, p2.close))
+                        add("BEARISH ABANDONED BABY", -1, 28.0, "Up-gap doji followed by a down-gap bearish candle")
+                }
+            }
         }
 
         if (p2 != null && p != null) {
@@ -251,6 +277,80 @@ class PriceActionEngine(
                 add("RISING THREE METHODS", 1, 22.0, "Bullish pause followed by breakout continuation")
             if (a.bearish && pauseSmall && pauseInside && c.bearish && c.close < a.low)
                 add("FALLING THREE METHODS", -1, 22.0, "Bearish pause followed by breakdown continuation")
+        }
+        return out
+    }
+
+    /** Only completed chart formations with a confirmed close beyond their trigger are scored. */
+    private fun detectChartPatterns(current: Candle, previous: List<Candle>): List<Pattern> {
+        val out = mutableListOf<Pattern>()
+        val data = (previous + current).takeLast(60)
+        if (data.size < 12) return out
+        val prior = data.dropLast(1)
+        val span = (prior.maxOf { it.high } - prior.minOf { it.low }).coerceAtLeast(1e-9)
+        val tolerance = span * 0.035
+        data class Pivot(val index: Int, val price: Double, val high: Boolean)
+        val pivots = mutableListOf<Pivot>()
+        for (i in 2 until data.lastIndex - 1) {
+            val x = data[i]
+            val high = x.high >= data[i-1].high && x.high >= data[i-2].high &&
+                x.high > data[i+1].high && x.high > data[i+2].high
+            val low = x.low <= data[i-1].low && x.low <= data[i-2].low &&
+                x.low < data[i+1].low && x.low < data[i+2].low
+            if (high) pivots += Pivot(i, x.high, true)
+            if (low) pivots += Pivot(i, x.low, false)
+        }
+        val highs = pivots.filter { it.high }.takeLast(4)
+        val lows = pivots.filter { !it.high }.takeLast(4)
+        if (highs.size >= 2) {
+            val a = highs[highs.lastIndex-1]; val b = highs.last()
+            val neck = prior.subList((a.index+1).coerceAtMost(prior.size), b.index.coerceAtMost(prior.size)).minOfOrNull { it.low }
+            if (abs(a.price-b.price) <= tolerance && neck != null && current.close < neck)
+                out += Pattern("DOUBLE TOP", -1, 28.0, "Two similar swing highs confirmed by a close below the neckline")
+        }
+        if (lows.size >= 2) {
+            val a = lows[lows.lastIndex-1]; val b = lows.last()
+            val neck = prior.subList((a.index+1).coerceAtMost(prior.size), b.index.coerceAtMost(prior.size)).maxOfOrNull { it.high }
+            if (abs(a.price-b.price) <= tolerance && neck != null && current.close > neck)
+                out += Pattern("DOUBLE BOTTOM", 1, 28.0, "Two similar swing lows confirmed by a close above the neckline")
+        }
+        val five = pivots.takeLast(5)
+        if (five.size == 5 && five.map { it.high } == listOf(true,false,true,false,true)) {
+            val neckline = (five[1].price + five[3].price) / 2.0
+            if (five[2].price > five[0].price+tolerance && five[2].price > five[4].price+tolerance &&
+                abs(five[0].price-five[4].price) <= tolerance*1.8 && current.close < neckline)
+                out += Pattern("HEAD AND SHOULDERS", -1, 32.0, "Three-peak structure confirmed by a neckline close below")
+        }
+        if (five.size == 5 && five.map { it.high } == listOf(false,true,false,true,false)) {
+            val neckline = (five[1].price + five[3].price) / 2.0
+            if (five[2].price < five[0].price-tolerance && five[2].price < five[4].price-tolerance &&
+                abs(five[0].price-five[4].price) <= tolerance*1.8 && current.close > neckline)
+                out += Pattern("INVERSE HEAD AND SHOULDERS", 1, 32.0, "Three-trough structure confirmed by a neckline close above")
+        }
+        if (highs.size >= 3 && lows.size >= 3) {
+            val h = highs.takeLast(3); val l = lows.takeLast(3)
+            val fallingHighs = h[0].price > h[1].price-tolerance && h[1].price > h[2].price-tolerance
+            val risingLows = l[0].price < l[1].price+tolerance && l[1].price < l[2].price+tolerance
+            val flatHighs = h.maxOf { it.price }-h.minOf { it.price } <= tolerance*1.8
+            val flatLows = l.maxOf { it.price }-l.minOf { it.price } <= tolerance*1.8
+            if (fallingHighs && flatLows && current.close < l.last().price)
+                out += Pattern("DESCENDING TRIANGLE", -1, 26.0, "Support boundary broken on a closed candle")
+            if (flatHighs && risingLows && current.close > h.last().price)
+                out += Pattern("ASCENDING TRIANGLE", 1, 26.0, "Resistance boundary broken on a closed candle")
+            if (fallingHighs && risingLows && current.close > h.last().price)
+                out += Pattern("SYMMETRICAL TRIANGLE", 1, 22.0, "Converging boundaries broken upward on a closed candle")
+            if (fallingHighs && risingLows && current.close < l.last().price)
+                out += Pattern("SYMMETRICAL TRIANGLE", -1, 22.0, "Converging boundaries broken downward on a closed candle")
+        }
+        if (prior.size >= 9) {
+            val impulse = prior.takeLast(9).take(4)
+            val pause = prior.takeLast(5)
+            val move = impulse.last().close-impulse.first().open
+            val drift = pause.last().close-pause.first().open
+            if (move > span*0.22 && drift < 0.0 && current.close > pause.maxOf { it.high })
+                out += Pattern("BULLISH FLAG", 1, 24.0, "Bullish impulse, downward pause, and confirmed upside breakout")
+            if (move < -span*0.22 && drift > 0.0 && current.close < pause.minOf { it.low })
+                out += Pattern("BEARISH FLAG", -1, 24.0, "Bearish impulse, upward pause, and confirmed downside breakout")
         }
         return out
     }
