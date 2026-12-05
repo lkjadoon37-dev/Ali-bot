@@ -44,8 +44,8 @@ class SwingStructureAnalyzer(private val lookback: Int = 120, private val pivotR
         }
         val summary = when {
             highs.size >= 2 && lows.size >= 2 -> {
-                val ht = if (highs.last().second > highs[highs.lastIndex - 1].second) "HH" else "LH"
-                val lt = if (lows.last().second > lows[lows.lastIndex - 1].second) "HL" else "LL"
+                val ht = when { highs.last().second > highs[highs.lastIndex - 1].second -> "HH"; highs.last().second < highs[highs.lastIndex - 1].second -> "LH"; else -> "EQH" }
+                val lt = when { lows.last().second > lows[lows.lastIndex - 1].second -> "HL"; lows.last().second < lows[lows.lastIndex - 1].second -> "LL"; else -> "EQL" }
                 "Recent structure: $ht / $lt"
             }
             else -> "Confirmed pivots: ${highs.size} swing highs, ${lows.size} swing lows"
