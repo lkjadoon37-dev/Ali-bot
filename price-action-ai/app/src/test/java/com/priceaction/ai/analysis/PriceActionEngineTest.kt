@@ -9,17 +9,16 @@ import org.junit.Test
 class PriceActionEngineTest {
     private val engine = PriceActionEngine()
 
-    @Test fun bullishOneSidedCandleCalls() {
+    @Test fun bullishOneSidedCandleWaitsWithoutPatternOrConfluence() {
         val c = Candle(1.1000, 1.1060, 1.0998, 1.1058)
         val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.CALL, s.direction)
-        assertTrue(s.candleType.contains("BULLISH"))
+        assertEquals(Direction.WAIT, s.direction)
     }
 
-    @Test fun bearishOneSidedCandlePuts() {
+    @Test fun bearishOneSidedCandleWaitsWithoutPatternOrConfluence() {
         val c = Candle(1.1060, 1.1062, 1.0998, 1.1000)
         val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.PUT, s.direction)
+        assertEquals(Direction.WAIT, s.direction)
     }
 
     @Test fun neutralDojiWaits() {
@@ -28,16 +27,16 @@ class PriceActionEngineTest {
         assertEquals(Direction.WAIT, s.direction)
     }
 
-    @Test fun lowerWickRejectionCalls() {
+    @Test fun isolatedLowerWickWaitsWithoutTrendConfirmation() {
         val c = Candle(1.1010, 1.1020, 1.0950, 1.1015)
         val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.CALL, s.direction)
+        assertEquals(Direction.WAIT, s.direction)
     }
 
-    @Test fun upperWickRejectionPuts() {
+    @Test fun isolatedUpperWickWaitsWithoutTrendConfirmation() {
         val c = Candle(1.0990, 1.1050, 1.0980, 1.0995)
         val s = engine.analyze(c, emptyList())
-        assertEquals(Direction.PUT, s.direction)
+        assertEquals(Direction.WAIT, s.direction)
     }
 
     @Test fun sustainedBullishSequenceCallsInsteadOfStaleBearishBias() {
@@ -78,7 +77,6 @@ class PriceActionEngineTest {
         val s = engine.analyze(bullishBounce, history)
         assertEquals(Direction.WAIT, s.direction)
         assertTrue(s.supportLevel == null)
-        assertTrue(s.reasons.any { it.contains("NEXT fully closed candle") })
     }
 
     @Test fun repeatedSupportRetestBlocksPutEvenIfCurrentCandleIsRed() {
@@ -114,12 +112,12 @@ class PriceActionEngineTest {
         assertTrue(levels.supportPrice!=null);assertTrue(levels.supportTouches>=3);assertTrue(levels.supportStrength>=55);assertTrue(levels.supportRejection)
         assertTrue(levels.supportNear)
     }
-    @Test fun unconfirmedBearishEngulfingWaitsForNextClosedCandle() {
+    @Test fun bearishEngulfingSignalsOnItsOwnCompletedCandle() {
         val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
         val engulfing=Candle(1.1022,1.1023,1.1000,1.1002)
         val signal=engine.analyze(engulfing,history)
-        assertEquals(Direction.WAIT,signal.direction)
-        assertTrue(signal.reasons.any{it.contains("NEXT fully closed candle")})
+        assertEquals(Direction.PUT,signal.direction)
+        assertTrue(signal.reasons.any{it.contains("SELL setup completed on this closed candle")})
     }
 
     @Test fun repeatedSwingHighsProduceStrongResistance() {
@@ -134,15 +132,16 @@ class PriceActionEngineTest {
         assertTrue(levels.resistanceNear)
     }
 
-    @Test fun hammerNeedsFollowingClosedCandleConfirmation() {
+    @Test fun hammerSignalsOnItsOwnCompletedCandle() {
         val history=listOf(
             Candle(1.1030,1.1032,1.1020,1.1022),
             Candle(1.1022,1.1024,1.1010,1.1012),
             Candle(1.1012,1.1014,1.1000,1.1002),
             Candle(1.1005,1.1008,1.0990,1.1006)
         )
-        val confirmation=Candle(1.1006,1.1012,1.1005,1.1011)
+        val confirmation=Candle(1.1006,1.1008,1.0989,1.1007)
         val signal=engine.analyze(confirmation,history)
-        assertTrue(signal.reasons.any{it.contains("Bullish reversal pattern confirmed")})
+        assertEquals(Direction.CALL, signal.direction)
+        assertTrue(signal.reasons.any{it.contains("BUY setup completed on this closed candle")})
     }
 }
