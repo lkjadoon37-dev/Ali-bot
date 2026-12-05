@@ -420,7 +420,7 @@ class ScreenCaptureService : Service() {
                                     updateHud(
                                         "WAIT • $closedCount/$MIN_CLOSED_CANDLES CLOSED CANDLES"
                                     )
-                                    fullAnalysisRequested = false
+                                    if (pendingSignalMinute <= signalMinute) fullAnalysisRequested = false
                                 }
                             }
                             .addOnFailureListener { error ->
@@ -435,7 +435,7 @@ class ScreenCaptureService : Service() {
                                     .putInt("confidence", 0)
                                     .putLong("lastSignalMinute", signalMinute)
                                     .apply()
-                                fullAnalysisRequested = false
+                                if (pendingSignalMinute <= signalMinute) fullAnalysisRequested = false
                             }
                             .addOnCompleteListener {
                                 analysisBitmap.recycle()
