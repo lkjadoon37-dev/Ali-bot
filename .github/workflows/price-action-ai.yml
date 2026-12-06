@@ -1,9 +1,39 @@
-name: Legacy Ali-bot root APK (manual only)
+name: Price Action AI APK
 on:
+  push:
+    branches: [ "price-action-ai" ]
+    paths:
+      - "price-action-ai/**"
+      - ".github/workflows/price-action-ai.yml"
   workflow_dispatch:
+
 jobs:
-  notice:
+  build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: price-action-ai
     steps:
-      - name: Explain correct APK target
-        run: echo "This workflow is manual-only. The Price Action AI APK is built by price-action-ai/.github/workflows/build.yml from the price-action-ai project folder."
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle 8.9 for the standalone Price Action AI project
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Verify the intended Android package
+        run: grep -q 'applicationId = "com.priceaction.ai"' app/build.gradle.kts
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Assemble the Price Action AI debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Upload the correct APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-action-ai-debug-apk
+          path: price-action-ai/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
