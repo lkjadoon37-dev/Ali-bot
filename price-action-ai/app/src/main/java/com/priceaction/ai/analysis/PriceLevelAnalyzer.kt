@@ -15,7 +15,7 @@ import kotlin.math.min
 class PriceLevelAnalyzer(
     private val lookback: Int = 120,
     private val toleranceRangeFactor: Double = 0.22,
-    private val minimumTouches: Int = 1,
+    private val minimumTouches: Int = 2,
     private val maximumLevelsPerSide: Int = 4
 ) {
     private data class Reaction(
