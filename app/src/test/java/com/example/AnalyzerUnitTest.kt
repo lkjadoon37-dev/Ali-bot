@@ -55,7 +55,7 @@ class AnalyzerUnitTest {
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
     )
-    assertEquals(113, result.criteria.sumOf { it.maxScore })
+    assertEquals(117, result.criteria.sumOf { it.maxScore })
     assertEquals(
       (result.criteria.sumOf { it.scoreEarned } * 100.0 /
         result.criteria.sumOf { it.maxScore }).roundToInt(),
@@ -99,7 +99,7 @@ class AnalyzerUnitTest {
       "Expected >70% confidence but got ${result.confidencePercent}",
       result.confidencePercent > 70
     )
-    assertEquals(113, result.criteria.sumOf { it.maxScore })
+    assertEquals(117, result.criteria.sumOf { it.maxScore })
     assertEquals(
       (result.criteria.sumOf { it.scoreEarned } * 100.0 /
         result.criteria.sumOf { it.maxScore }).roundToInt(),
