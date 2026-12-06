@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -26,7 +27,11 @@ import android.widget.TextView
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.priceaction.ai.Candle
+import com.priceaction.ai.Direction
+import com.priceaction.ai.Signal
 import com.priceaction.ai.analysis.PriceActionEngine
+import com.priceaction.ai.analysis.SignalOutcomeEvaluator
 import com.priceaction.ai.analysis.PriceLevelAnalyzer
 import com.priceaction.ai.analysis.PriceScaleCalibration
 import com.priceaction.ai.analysis.PriceLevelSnapshot
@@ -327,6 +332,18 @@ class ScreenCaptureService : Service() {
                                     val signal = engine.analyze(
                                         closed, history, realPriceCalibration
                                     )
+                                    // The signal is produced after the previous M1 candle closes.
+                                    // The rightmost sampled candle is the new M1 candle; its open
+                                    // is the entry reference for evaluating this signal next minute.
+                                    val formingCandle = candles.last()
+                                    val nextOpenCandle = if (realPriceCalibration && calibration != null) {
+                                        calibration.toRealPrice(formingCandle)
+                                    } else {
+                                        formingCandle
+                                    }
+                                    recordSignalOutcomeAndQueue(
+                                        calibrationPrefs, signalMinute, closed, nextOpenCandle, signal
+                                    )
                                     val zones = levelAnalyzer.analyze(analysisCandles)
                                     val swings = swingAnalyzer.analyze(analysisCandles)
                                     activeLevels = zones
@@ -556,6 +573,88 @@ class ScreenCaptureService : Service() {
                 levelOverlay = view
             }
         }
+    }
+
+    private fun recordSignalOutcomeAndQueue(
+        prefs: SharedPreferences,
+        signalMinute: Long,
+        closedCandle: Candle,
+        nextOpenCandle: Candle,
+        newSignal: Signal
+    ) {
+        val pendingDirectionName = prefs.getString("pendingDirection", Direction.WAIT.name)
+            ?: Direction.WAIT.name
+        val pendingEntryMinute = prefs.getLong("pendingEntryMinute", -1L)
+
+        if (pendingDirectionName == Direction.CALL.name || pendingDirectionName == Direction.PUT.name) {
+            if (pendingEntryMinute == signalMinute) {
+                val entryPrice = prefs.getString("pendingEntryPrice", null)?.toDoubleOrNull()
+                val pendingDirection = Direction.valueOf(pendingDirectionName)
+                val outcome = entryPrice?.let {
+                    SignalOutcomeEvaluator.evaluate(pendingDirection, it, closedCandle.close)
+                }
+                if (entryPrice != null && outcome != null) {
+                    val wins = prefs.getInt("wins", 0) + if (outcome.name == "WIN") 1 else 0
+                    val losses = prefs.getInt("losses", 0) + if (outcome.name == "LOSS") 1 else 0
+                    val draws = prefs.getInt("draws", 0) + if (outcome.name == "DRAW") 1 else 0
+                    val winStreak = if (outcome.name == "WIN") prefs.getInt("winStreak", 0) + 1 else 0
+                    val lossStreak = if (outcome.name == "LOSS") prefs.getInt("lossStreak", 0) + 1 else 0
+                    val bestWinStreak = maxOf(prefs.getInt("bestWinStreak", 0), winStreak)
+                    val bestLossStreak = maxOf(prefs.getInt("bestLossStreak", 0), lossStreak)
+                    val signalTime = android.text.format.DateFormat.format(
+                        "HH:mm", prefs.getLong("pendingSignalMinute", signalMinute - 1L) * 60000L
+                    )
+                    val resultTime = android.text.format.DateFormat.format("HH:mm", signalMinute * 60000L)
+                    val entryText = String.format(java.util.Locale.US, "%.6f", entryPrice)
+                    val closeText = String.format(java.util.Locale.US, "%.6f", closedCandle.close)
+                    val resultLine = "$signalTime $pendingDirectionName → $resultTime ${outcome.name}  $entryText → $closeText"
+                    val oldLines = prefs.getString("recentResults", "").orEmpty()
+                        .split("\\n").filter { it.isNotBlank() }
+                    val recentResults = (listOf(resultLine) + oldLines).take(12).joinToString("\\n")
+                    prefs.edit()
+                        .putInt("wins", wins)
+                        .putInt("losses", losses)
+                        .putInt("draws", draws)
+                        .putInt("resolvedSignals", wins + losses + draws)
+                        .putInt("winStreak", winStreak)
+                        .putInt("lossStreak", lossStreak)
+                        .putInt("bestWinStreak", bestWinStreak)
+                        .putInt("bestLossStreak", bestLossStreak)
+                        .putString("lastOutcome", outcome.name)
+                        .putString("lastOutcomeDetails", resultLine)
+                        .putString("recentResults", recentResults)
+                        .apply()
+                }
+                clearPendingSignal(prefs)
+            } else if (pendingEntryMinute >= 0L && pendingEntryMinute < signalMinute) {
+                // The next closed candle was missed (for example, the scanner was stopped).
+                // Do not invent a WIN or LOSS from a later candle.
+                prefs.edit().putInt("missedSignals", prefs.getInt("missedSignals", 0) + 1).apply()
+                clearPendingSignal(prefs)
+            }
+        }
+
+        if (newSignal.direction != Direction.WAIT && nextOpenCandle.open.isFinite()) {
+            prefs.edit()
+                .putString("pendingDirection", newSignal.direction.name)
+                .putString("pendingEntryPrice", nextOpenCandle.open.toString())
+                .putLong("pendingEntryMinute", signalMinute + 1L)
+                .putLong("pendingSignalMinute", signalMinute)
+                .putInt("pendingConfidence", newSignal.confidence)
+                .apply()
+        } else {
+            clearPendingSignal(prefs)
+        }
+    }
+
+    private fun clearPendingSignal(prefs: SharedPreferences) {
+        prefs.edit()
+            .putString("pendingDirection", Direction.WAIT.name)
+            .remove("pendingEntryPrice")
+            .remove("pendingEntryMinute")
+            .remove("pendingSignalMinute")
+            .remove("pendingConfidence")
+            .apply()
     }
 
     private fun formatSwingMark(mark: SwingMark?, calibrated: Boolean): String {
