@@ -20,3 +20,9 @@ GitHub Actions builds and uploads `price-action-ai-debug-apk`.
 
 ## Verification
 The standalone Price Action AI workflow is run from this project directory; the root Ali-bot `app/` module is not the APK target.
+
+
+## Signal score and performance goal
+- The displayed confidence is a rule-strength score derived from candle and market-structure evidence; it is **not** a measured win probability.
+- There is no fixed 70% confidence cutoff for CALL or PUT. Directional signals require completed-candle pattern or confluence confirmation; weak, conflicting, or unclear setups remain WAIT.
+- The project goal is to test whether a 70% or better win rate can be achieved over a meaningful sample. This is a validation target, not a guarantee.
