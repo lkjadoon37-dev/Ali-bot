@@ -9,14 +9,25 @@ class SwingStructureAnalyzer(private val lookback: Int = 120, private val pivotR
         if (candles.size < pivotRadius * 2 + 3) return SwingStructureSnapshot(candleCount = candles.size)
         val highs = mutableListOf<Pair<Int, Double>>()
         val lows = mutableListOf<Pair<Int, Double>>()
+        // Filter tiny local bumps: a pivot must stand out from its neighbours
+        // by a meaningful fraction of the recent median candle range.
+        val medianRange = candles.map { it.range }.sorted()
+            .let { it[it.size / 2].coerceAtLeast(1e-9) }
+        val minimumProminence = medianRange * 0.30
         for (i in pivotRadius until candles.size - pivotRadius) {
             val c = candles[i]
             val leftHighs = (i - pivotRadius until i).map { candles[it].high }
             val rightHighs = (i + 1..i + pivotRadius).map { candles[it].high }
             val leftLows = (i - pivotRadius until i).map { candles[it].low }
             val rightLows = (i + 1..i + pivotRadius).map { candles[it].low }
-            if (leftHighs.all { it < c.high } && rightHighs.all { it < c.high }) highs += i to c.high
-            if (leftLows.all { it > c.low } && rightLows.all { it > c.low }) lows += i to c.low
+            val highProminence = c.high - maxOf(leftHighs.maxOrNull() ?: c.high, rightHighs.maxOrNull() ?: c.high)
+            val lowProminence = minOf(leftLows.minOrNull() ?: c.low, rightLows.minOrNull() ?: c.low) - c.low
+            if (leftHighs.all { it < c.high } && rightHighs.all { it < c.high } &&
+                highProminence >= minimumProminence
+            ) highs += i to c.high
+            if (leftLows.all { it > c.low } && rightLows.all { it > c.low } &&
+                lowProminence >= minimumProminence
+            ) lows += i to c.low
         }
         fun highContext(index: Int): String {
             val p = highs.indexOfFirst { it.first == index }
