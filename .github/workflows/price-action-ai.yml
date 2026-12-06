@@ -3,15 +3,18 @@ on:
   push:
     branches: ["price-action-ai"]
     paths:
-      - "price-action-ai/**"
+      - "app/**"
+      - "build.gradle"
+      - "build.gradle.kts"
+      - "settings.gradle"
+      - "settings.gradle.kts"
+      - "gradle/**"
+      - "gradle.properties"
       - ".github/workflows/price-action-ai.yml"
   workflow_dispatch:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: price-action-ai
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -32,7 +35,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: price-action-ai-debug-apk
-          path: price-action-ai/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-# Rebuild after the closed-candle counting and signal decision updates.
