@@ -14,7 +14,6 @@ import kotlin.math.roundToInt
 
 object SignalConfirmationEngine {
 
-    private const val THRESHOLD_PERCENT = 70
     private const val MAX_TOTAL_SCORE = 117.0
     private const val MIN_REQUIRED_CANDLES = 25
 
@@ -289,7 +288,7 @@ object SignalConfirmationEngine {
         // When a timer is readable, retain the early-candle entry window.
         val signalWindowOpen = countdownSeconds == null || countdownSeconds in 32..59
 
-        // The nine weighted factors total 113 points; normalize to a true percentage.
+        // Normalize the nine weighted factors (117 maximum points) into a score percentage.
         val dominantPercent =
             (dominantRaw * 100.0 / MAX_TOTAL_SCORE)
                 .roundToInt()
@@ -320,10 +319,10 @@ object SignalConfirmationEngine {
                 (if (macdBear || rsiBear) 1 else 0) +
                 (if (stochasticBear) 1 else 0)
 
+        // Signal eligibility is based on directional confluence and score
+        // separation, not a fixed confidence-percent cutoff. Confidence is
+        // displayed as the normalized factor score; it is not a promised win rate.
         val rawCandidateSignal = when {
-            cappedConfidence <= THRESHOLD_PERCENT ->
-                SignalAction.WAIT
-
             isBullCandidate &&
                 bullStructureSupport >= 2 &&
                 bullTotalRaw - bearTotalRaw >= 8 ->
@@ -490,7 +489,7 @@ object SignalConfirmationEngine {
                     "WAIT ($cappedConfidence%): Conflicting indicator signals$rejectionTag"
 
                 else ->
-                    "WAIT ($cappedConfidence%): Indicator setup score below required threshold$rejectionTag"
+                    "WAIT ($cappedConfidence%): Insufficient directional confluence$rejectionTag"
             }
         }
 
@@ -506,7 +505,6 @@ object SignalConfirmationEngine {
             trend = trend,
             signal = finalSignal,
             confidencePercent = cappedConfidence,
-            thresholdPercent = THRESHOLD_PERCENT,
             pattern = pattern,
             wickRejection = wickRejection,
             indicators = indicators,
