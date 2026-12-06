@@ -26,3 +26,4 @@ The standalone Price Action AI workflow is run from this project directory; the 
 - The displayed confidence is a rule-strength score derived from candle and market-structure evidence; it is **not** a measured win probability.
 - There is no fixed 70% confidence cutoff for CALL or PUT. Directional signals require completed-candle pattern or confluence confirmation; weak, conflicting, or unclear setups remain WAIT.
 - The project goal is to test whether a 70% or better win rate can be achieved over a meaningful sample. This is a validation target, not a guarantee.
+- The in-app performance dashboard resolves each CALL/PUT against the next fully closed M1 candle, records WIN/LOSS/DRAW with timestamps, and shows the running win rate and streaks. Draws are excluded from the win-rate denominator; missed next-candle checks are not counted as losses.
