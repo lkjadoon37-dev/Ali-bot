@@ -209,7 +209,7 @@ fun SignalHeroCard(
                 color = animatedSignalColor,
               )
               Text(
-                text = "SCORE",
+                text = ">70%",
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 9.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -471,7 +471,7 @@ fun ConfirmationCriteriaCard(
           fontWeight = FontWeight.Bold,
           fontSize = 13.sp,
           color =
-            trading.cyanAccent,
+            if (result.confidencePercent > 70) trading.callColor else trading.waitColor,
         )
       }
 
