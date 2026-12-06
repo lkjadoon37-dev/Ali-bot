@@ -1,42 +1,9 @@
-# Trigger Android build and tests on the price-action-ai branch.
-name: Price Action AI APK
+name: Legacy Ali-bot root APK (manual only)
 on:
-  push:
-    branches: ["price-action-ai"]
-    paths:
-      - "app/**"
-      - "build.gradle"
-      - "build.gradle.kts"
-      - "settings.gradle"
-      - "settings.gradle.kts"
-      - "gradle/**"
-      - "gradle.properties"
-      - ".github/workflows/price-action-ai.yml"
   workflow_dispatch:
 jobs:
-  build:
+  notice:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "9.3.1"
-      - name: Run unit tests
-        run: gradle testDebugUnitTest --stacktrace
-      - name: Generate CI debug keystore
-        run: keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-      - name: Assemble debug APK
-        run: gradle assembleDebug --stacktrace
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: price-action-ai-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Explain correct APK target
+        run: echo "This workflow is manual-only. The Price Action AI APK is built by price-action-ai/.github/workflows/build.yml from the price-action-ai project folder."
