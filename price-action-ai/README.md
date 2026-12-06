@@ -19,7 +19,7 @@ From this folder: `gradle testDebugUnitTest assembleDebug`.
 GitHub Actions builds and uploads `price-action-ai-debug-apk`.
 
 ## Verification
-The standalone Price Action AI workflow is run from this project directory; the root Ali-bot `app/` module is not the APK target.
+The root `.github/workflows/price-action-ai.yml` workflow builds this standalone project from the `price-action-ai/` directory. It verifies the `com.priceaction.ai` package; the root Ali-bot `app/` module is not the APK target.
 
 
 ## Signal score and performance goal
