@@ -609,8 +609,8 @@ class ScreenCaptureService : Service() {
                     val closeText = String.format(java.util.Locale.US, "%.6f", closedCandle.close)
                     val resultLine = "$signalTime $pendingDirectionName → $resultTime ${outcome.name}  $entryText → $closeText"
                     val oldLines = prefs.getString("recentResults", "").orEmpty()
-                        .split("\\n").filter { it.isNotBlank() }
-                    val recentResults = (listOf(resultLine) + oldLines).take(12).joinToString("\\n")
+                        .split("\n").filter { it.isNotBlank() }
+                    val recentResults = (listOf(resultLine) + oldLines).take(12).joinToString("\n")
                     prefs.edit()
                         .putInt("wins", wins)
                         .putInt("losses", losses)
