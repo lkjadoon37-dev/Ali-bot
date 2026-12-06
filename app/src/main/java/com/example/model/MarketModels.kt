@@ -211,7 +211,6 @@ data class SignalAnalysisResult(
     val trend: TrendDirection,
     val signal: SignalAction,
     val confidencePercent: Int,
-    val thresholdPercent: Int = 65,
     val pattern: CandlestickPattern,
     val wickRejection: WickRejection,
     val indicators: IndicatorSnapshot,
