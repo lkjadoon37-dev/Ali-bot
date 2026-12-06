@@ -323,6 +323,9 @@ object SignalConfirmationEngine {
         // separation, not a fixed confidence-percent cutoff. Confidence is
         // displayed as the normalized factor score; it is not a promised win rate.
         val rawCandidateSignal = when {
+            isChoppyOrDoji || isEmaChop || hasDirectionConflict ->
+                SignalAction.WAIT
+
             isBullCandidate &&
                 bullStructureSupport >= 2 &&
                 bullTotalRaw - bearTotalRaw >= 8 ->
