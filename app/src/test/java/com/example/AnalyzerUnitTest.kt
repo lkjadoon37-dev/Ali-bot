@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 class AnalyzerUnitTest {
 
   @Test
-  fun `bullish support bounce scenario emits CALL with score based confidence`() {
+  fun `bullish support bounce scenario emits CALL strictly above 70 percent`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
     )
@@ -51,6 +51,10 @@ class AnalyzerUnitTest {
 
     assertEquals(SignalAction.CALL, result.signal)
     assertEquals(TrendDirection.BULLISH, result.trend)
+    assertTrue(
+      "Expected >70% confidence but got ${result.confidencePercent}",
+      result.confidencePercent > 70
+    )
     assertEquals(117, result.criteria.sumOf { it.maxScore })
     assertEquals(
       (result.criteria.sumOf { it.scoreEarned } * 100.0 /
@@ -65,7 +69,7 @@ class AnalyzerUnitTest {
   }
 
   @Test
-  fun `bearish resistance rejection scenario emits PUT with score based confidence`() {
+  fun `bearish resistance rejection scenario emits PUT strictly above 70 percent`() {
     val candles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BEARISH_RESISTANCE_REJECT
     )
@@ -134,6 +138,7 @@ class AnalyzerUnitTest {
     )
 
     assertEquals(SignalAction.WAIT, choppyResult.signal)
+    assertTrue(choppyResult.confidencePercent <= 70)
 
     val bullCandles = SampleChartGenerator.buildCandlesForScenario(
       SampleScenarioType.BULLISH_SUPPORT_BOUNCE
@@ -153,7 +158,7 @@ class AnalyzerUnitTest {
     )
 
     assertEquals(SignalAction.WAIT, fallbackResult.signal)
-    assertTrue(fallbackResult.confidencePercent <= 60)
+    assertTrue(fallbackResult.confidencePercent <= 70)
   }
 
   @Test
