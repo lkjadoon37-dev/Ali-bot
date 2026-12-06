@@ -200,6 +200,7 @@ fun QuotexAnalyzerApp(
       topBar = {
         TerminalTopBar(
           isScanning = scanStatus.isScanning,
+          confidenceThreshold = 70,
           modifier = Modifier.statusBarsPadding(),
         )
       },
@@ -317,6 +318,7 @@ fun QuotexAnalyzerApp(
 @Composable
 private fun TerminalTopBar(
   isScanning: Boolean,
+  confidenceThreshold: Int,
   modifier: Modifier = Modifier,
 ) {
   val trading = LocalTradingColors.current
@@ -362,7 +364,7 @@ private fun TerminalTopBar(
       )
       Spacer(Modifier.width(6.dp))
       Text(
-        text = if (isScanning) "LIVE" else "SCORE",
+        text = if (isScanning) "LIVE" else "MIN >$confidenceThreshold%",
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Bold,
         style = MaterialTheme.typography.labelSmall,
