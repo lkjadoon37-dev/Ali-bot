@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 object SignalConfirmationEngine {
 
     private const val THRESHOLD_PERCENT = 70
-    private const val MAX_TOTAL_SCORE = 113.0
+    private const val MAX_TOTAL_SCORE = 117.0
     private const val MIN_REQUIRED_CANDLES = 25
 
     fun evaluate(
@@ -206,19 +206,19 @@ object SignalConfirmationEngine {
             else -> 0
         }
 
+        // Give confirmed directional candlestick patterns meaningful weight.
+        // A neutral candle color alone is not treated as a candlestick pattern.
         val patternScoreBull = when {
             pattern.bias == TrendDirection.BULLISH &&
-                pattern != CandlestickPattern.BULLISH_MOMENTUM -> 12
-            pattern == CandlestickPattern.BULLISH_MOMENTUM -> 10
-            pattern == CandlestickPattern.NEUTRAL && lastCandle.isBullish -> 5
+                pattern != CandlestickPattern.BULLISH_MOMENTUM -> 16
+            pattern == CandlestickPattern.BULLISH_MOMENTUM -> 12
             else -> 0
         }
 
         val patternScoreBear = when {
             pattern.bias == TrendDirection.BEARISH &&
-                pattern != CandlestickPattern.BEARISH_MOMENTUM -> 12
-            pattern == CandlestickPattern.BEARISH_MOMENTUM -> 10
-            pattern == CandlestickPattern.NEUTRAL && !lastCandle.isBullish -> 5
+                pattern != CandlestickPattern.BEARISH_MOMENTUM -> 16
+            pattern == CandlestickPattern.BEARISH_MOMENTUM -> 12
             else -> 0
         }
 
@@ -308,7 +308,7 @@ object SignalConfirmationEngine {
             (if (trendBullish) 1 else 0) +
                 (if (emaScoreBull >= 9) 1 else 0) +
                 (if (srScoreBull >= 12) 1 else 0) +
-                (if (patternScoreBull >= 10) 1 else 0) +
+                (if (patternScoreBull >= 12) 1 else 0) +
                 (if (macdBull || rsiBull) 1 else 0) +
                 (if (stochasticBull) 1 else 0)
 
@@ -316,7 +316,7 @@ object SignalConfirmationEngine {
             (if (trendBearish) 1 else 0) +
                 (if (emaScoreBear >= 9) 1 else 0) +
                 (if (srScoreBear >= 12) 1 else 0) +
-                (if (patternScoreBear >= 10) 1 else 0) +
+                (if (patternScoreBear >= 12) 1 else 0) +
                 (if (macdBear || rsiBear) 1 else 0) +
                 (if (stochasticBear) 1 else 0)
 
@@ -450,7 +450,7 @@ object SignalConfirmationEngine {
                 name = "Candlestick Pattern",
                 detail = pattern.displayName,
                 scoreEarned = if (isBullCandidate) patternScoreBull else patternScoreBear,
-                maxScore = 12,
+                maxScore = 16,
                 passed = if (isBullCandidate) patternScoreBull >= 9 else patternScoreBear >= 9,
                 bullishAligned = pattern.bias == TrendDirection.BULLISH,
                 bearishAligned = pattern.bias == TrendDirection.BEARISH,
