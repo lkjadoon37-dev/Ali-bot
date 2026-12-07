@@ -39,6 +39,8 @@ import com.priceaction.ai.analysis.AxisPricePoint
 import com.priceaction.ai.analysis.SwingStructureAnalyzer
 import com.priceaction.ai.analysis.SwingMark
 import com.priceaction.ai.analysis.SmartMoneyConceptAnalyzer
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -217,6 +219,7 @@ class ScreenCaptureService : Service() {
                                 val detectedBottom = axisPoints.maxOfOrNull { it.y }
                                 val axisLeft = axisLabels.minOfOrNull { it.second }
 
+                                var coordinateBoundsFromOcr = false
                                 if (axisPoints.size >= 2 && detectedTop != null &&
                                     detectedBottom != null && axisLeft != null
                                 ) {
@@ -229,6 +232,7 @@ class ScreenCaptureService : Service() {
                                         width = analysisBitmap.width,
                                         height = analysisBitmap.height
                                     )
+                                    coordinateBoundsFromOcr = sampler.plotBounds?.isValid == true
                                 }
 
                                 // If OCR cannot read the price axis, still establish the
@@ -276,6 +280,8 @@ class ScreenCaptureService : Service() {
                                 } else null
 
                                 val realPriceCalibration = fitted != null || manualCalibration != null
+                                val coordinateCalibrationVerified =
+                                    coordinateBoundsFromOcr && fitted != null && axisPoints.size >= 2
                                 // Relative calibration preserves correct screen Y placement when
                                 // OCR is unavailable, without pretending normalized values are real prices.
                                 val calibration = fitted ?: manualCalibration ?: plot?.let {
@@ -291,6 +297,7 @@ class ScreenCaptureService : Service() {
                                 activeCalibration = calibration
                                 calibrationPrefs.edit()
                                     .putInt("calibration_labels_detected", axisPoints.size)
+                                    .putBoolean("coordinate_calibration_verified", coordinateCalibrationVerified)
                                     .putString(
                                         "calibration_status",
                                         when {
@@ -331,8 +338,14 @@ class ScreenCaptureService : Service() {
                                     } else rawHistory
 
                                     val analysisCandles = history + closed
+                                    val cooldownActive = calibrationPrefs.getLong(
+                                        "cooldownUntilMinute", 0L
+                                    ) >= signalMinute
                                     val signal = engine.analyze(
-                                        closed, history, realPriceCalibration
+                                        closed, history, realPriceCalibration,
+                                        ocrLabelsCount = axisPoints.size,
+                                        coordinateCalibrationVerified = coordinateCalibrationVerified,
+                                        cooldownActive = cooldownActive
                                     )
                                     // The signal is produced after the previous M1 candle closes.
                                     // The rightmost sampled candle is the new M1 candle; its open
@@ -618,6 +631,20 @@ class ScreenCaptureService : Service() {
                     val entryText = String.format(java.util.Locale.US, "%.6f", entryPrice)
                     val closeText = String.format(java.util.Locale.US, "%.6f", closedCandle.close)
                     val resultLine = "$signalTime $pendingDirectionName → $resultTime ${outcome.name}  $entryText → $closeText"
+                    val auditReasons = prefs.getString("pendingAuditReasons", "").orEmpty()
+                    appendTradeAudit(prefs, buildTradeAuditRecord(
+                        prefs = prefs,
+                        timestampMillis = prefs.getLong("pendingSignalMinute", signalMinute - 1L) * 60000L,
+                        direction = pendingDirectionName,
+                        entryPrice = entryPrice,
+                        exitPrice = closedCandle.close,
+                        outcome = outcome.name,
+                        reasons = auditReasons,
+                        suppressionReasons = emptyList()
+                    ))
+                    if (lossStreak >= 2) {
+                        prefs.edit().putLong("cooldownUntilMinute", signalMinute + 2L).apply()
+                    }
                     val oldLines = prefs.getString("recentResults", "").orEmpty()
                         .split("\n").filter { it.isNotBlank() }
                     val recentResults = (listOf(resultLine) + oldLines).take(12).joinToString("\n")
@@ -636,6 +663,17 @@ class ScreenCaptureService : Service() {
                         .apply()
                 } else {
                     // No trustworthy same-scale entry/exit pair: exclude it from win rate.
+                    val auditReasons = prefs.getString("pendingAuditReasons", "").orEmpty()
+                    appendTradeAudit(prefs, buildTradeAuditRecord(
+                        prefs = prefs,
+                        timestampMillis = prefs.getLong("pendingSignalMinute", signalMinute - 1L) * 60000L,
+                        direction = pendingDirectionName,
+                        entryPrice = entryPrice,
+                        exitPrice = null,
+                        outcome = "UNVERIFIED",
+                        reasons = auditReasons,
+                        suppressionReasons = listOf("Outcome excluded: price calibration or comparable entry/exit unavailable")
+                    ))
                     prefs.edit().putInt("missedSignals", prefs.getInt("missedSignals", 0) + 1).apply()
                 }
                 clearPendingSignal(prefs)
@@ -649,6 +687,7 @@ class ScreenCaptureService : Service() {
 
         if (newSignal.direction != Direction.WAIT && nextOpenCandle.open.isFinite()) {
             prefs.edit()
+                .putString("pendingAuditReasons", newSignal.reasons.joinToString(" • "))
                 .putString("pendingDirection", newSignal.direction.name)
                 .putString("pendingEntryPrice", nextOpenCandle.open.toString())
                 .putLong("pendingEntryMinute", signalMinute + 1L)
@@ -657,8 +696,60 @@ class ScreenCaptureService : Service() {
                 .putBoolean("pendingPriceCalibrated", pricesCalibrated)
                 .apply()
         } else {
+            if (newSignal.direction == Direction.WAIT) {
+                appendTradeAudit(prefs, buildTradeAuditRecord(
+                    prefs = prefs,
+                    timestampMillis = signalMinute * 60000L,
+                    direction = "NO_TRADE",
+                    entryPrice = null,
+                    exitPrice = null,
+                    outcome = "NO_TRADE",
+                    reasons = newSignal.reasons.joinToString(" • "),
+                    suppressionReasons = newSignal.reasons
+                ))
+            }
             clearPendingSignal(prefs)
         }
+    }
+
+    private fun buildTradeAuditRecord(
+        prefs: SharedPreferences,
+        timestampMillis: Long,
+        direction: String,
+        entryPrice: Double?,
+        exitPrice: Double?,
+        outcome: String,
+        reasons: String,
+        suppressionReasons: List<String>
+    ): JSONObject {
+        val confirmation = Regex("BUY (\\d+)/6, SELL (\\d+)/6").find(reasons)
+        val buyVotes = confirmation?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val sellVotes = confirmation?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+        val flags = reasons.split(" • ").filter {
+            val upper = it.uppercase()
+            listOf("FVG", "ORDER BLOCK", " OB ", "SWING", "SUPPORT", "RESISTANCE", "STRUCTURE").any(upper::contains)
+        }.distinct()
+        val flagArray = JSONArray().apply { flags.forEach { put(it) } }
+        val suppressionArray = JSONArray().apply { suppressionReasons.forEach { put(it) } }
+        return JSONObject()
+            .put("symbol", prefs.getString("instrumentSymbol", "UNKNOWN") ?: "UNKNOWN")
+            .put("timestampMillis", timestampMillis)
+            .put("direction", direction)
+            .put("entry", entryPrice ?: JSONObject.NULL)
+            .put("exitNextClose", exitPrice ?: JSONObject.NULL)
+            .put("outcome", outcome)
+            .put("sameCandleConfirmationCount", maxOf(buyVotes, sellVotes))
+            .put("buyConfirmations", buyVotes)
+            .put("sellConfirmations", sellVotes)
+            .put("activeStructureFlags", flagArray)
+            .put("suppressionReasons", suppressionArray)
+            .put("reasons", reasons)
+    }
+
+    private fun appendTradeAudit(prefs: SharedPreferences, record: JSONObject) {
+        val old = prefs.getString("tradeAuditLog", "").orEmpty()
+            .split("\n").filter { it.isNotBlank() }.takeLast(99)
+        prefs.edit().putString("tradeAuditLog", (old + record.toString()).joinToString("\n")).apply()
     }
 
     private fun clearPendingSignal(prefs: SharedPreferences) {
@@ -669,6 +760,7 @@ class ScreenCaptureService : Service() {
             .remove("pendingSignalMinute")
             .remove("pendingConfidence")
             .remove("pendingPriceCalibrated")
+            .remove("pendingAuditReasons")
             .apply()
     }
 
