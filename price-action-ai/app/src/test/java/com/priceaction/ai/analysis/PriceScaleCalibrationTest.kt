@@ -39,6 +39,22 @@ class PriceScaleCalibrationTest {
         assertTrue(calibration == null)
     }
 
+
+    @Test fun rejectsNonMonotonicOcrAxisLabelsInsteadOfFittingWrongScale() {
+        val calibration = PriceScaleCalibration.fromAxisLabels(
+            listOf(
+                AxisPricePoint(100.0, 1.9880),
+                AxisPricePoint(200.0, 1.9870),
+                AxisPricePoint(300.0, 1.2173),
+                AxisPricePoint(400.0, 1.9850)
+            ),
+            chartTopY = 80.0,
+            chartBottomY = 420.0,
+            roundStep = 0.0005
+        )
+        assertTrue(calibration == null)
+    }
+
     @Test fun roundNumberTouchCanBeDetectedWhenCalibrated() {
         val engine = PriceActionEngine(roundStep = 0.0050)
         val c = Candle(1.1010, 1.1020, 1.0990, 1.1008)
