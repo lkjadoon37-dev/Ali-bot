@@ -37,3 +37,5 @@ jobs:
           name: price-action-ai-debug-apk
           path: price-action-ai/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+# Trigger APK build for the validated price-action-ai changes.
