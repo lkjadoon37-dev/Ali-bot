@@ -21,6 +21,9 @@ class ScreenCandleSampler(
         private set
     @Volatile var plotBounds: ScreenPlotBounds? = null
         private set
+    /** Exact screen-space candle centers, kept in the same order as sample() output. */
+    @Volatile var candleCentersX: List<Float> = emptyList()
+        private set
 
     /** Clear old geometry before a new pair/zoom analysis so stale bounds are never reused. */
     fun clearPlotBounds() {
@@ -42,6 +45,7 @@ class ScreenCandleSampler(
     }
 
     fun sample(bitmap: Bitmap): List<Candle> {
+        candleCentersX = emptyList()
         val detected = plotBounds
         val left = (detected?.left ?: (bitmap.width * leftFraction).toInt())
             .coerceIn(0, bitmap.width - 1)
@@ -120,6 +124,7 @@ class ScreenCandleSampler(
         var rejectedGroups = 0
         val chartHeight = (bottom - top).toDouble()
         val maxCandleGroupWidth = max(4, ((right - left) * 0.035).toInt())
+        val detectedCenters = mutableListOf<Float>()
         val result = groups.mapNotNull { columns ->
             if (columns.isEmpty() || columns.size > maxCandleGroupWidth) {
                 // Oversized coloured components are more likely callout badges or
@@ -165,7 +170,7 @@ class ScreenCandleSampler(
             val low = chartValue(lowY)
             val open = chartValue(openY)
             val close = chartValue(closeY)
-            runCatching {
+            val candle = runCatching {
                 Candle(
                     open,
                     max(high, max(open, close)),
@@ -173,7 +178,11 @@ class ScreenCandleSampler(
                     close
                 )
             }.getOrNull()
-        }.takeLast(120)
+            if (candle != null) detectedCenters += (xStart + xEnd) / 2f
+            candle
+        }
+        val limitedResult = result.takeLast(120)
+        candleCentersX = detectedCenters.takeLast(120)
 
         diagnostics =
             "Screen ${bitmap.width}x${bitmap.height} | ROI x:${left}-${right} y:${top}-${bottom} | " +
@@ -181,7 +190,7 @@ class ScreenCandleSampler(
                 "groups:${groups.size} | rejected:$rejectedGroups | candles:${result.size} | " +
                 "activeX:${left + active.first()}-${left + active.last()} | " +
                 "plot:${left},$top-$right,$bottom"
-        return result
+        return limitedResult
     }
 }
 
