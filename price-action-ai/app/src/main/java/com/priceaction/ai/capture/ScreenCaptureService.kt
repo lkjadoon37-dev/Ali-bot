@@ -194,10 +194,7 @@ class ScreenCaptureService : Service() {
                                             centerY < analysisBitmap.height * 0.06 ||
                                             centerY > analysisBitmap.height * 0.92
                                         ) return@mapNotNull null
-                                        val match = PRICE_LABEL_REGEX.find(
-                                            line.text.replace(",", ".")
-                                        ) ?: return@mapNotNull null
-                                        val price = match.value.toDoubleOrNull()
+                                        val price = PriceAxisLabelParser.parse(line.text)
                                             ?: return@mapNotNull null
                                         Triple(
                                             AxisPricePoint(centerY, price),
@@ -875,6 +872,5 @@ class ScreenCaptureService : Service() {
         private const val DEFAULT_PLOT_TOP_FRACTION = 0.14f
         private const val DEFAULT_PLOT_BOTTOM_FRACTION = 0.78f
         private const val AXIS_GAP_PX = 6
-        private val PRICE_LABEL_REGEX = Regex("(?<!\\d)\\d{1,3}\\.\\d{3,8}(?!\\d)")
     }
 }
