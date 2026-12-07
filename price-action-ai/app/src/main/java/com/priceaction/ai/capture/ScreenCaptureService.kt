@@ -338,8 +338,9 @@ class ScreenCaptureService : Service() {
                                     } else rawHistory
 
                                     val analysisCandles = history + closed
+                                    val cooldownKey = cooldownPreferenceKey(calibrationPrefs)
                                     val cooldownActive = calibrationPrefs.getLong(
-                                        "cooldownUntilMinute", 0L
+                                        cooldownKey, 0L
                                     ) >= signalMinute
                                     val signal = engine.analyze(
                                         closed, history, realPriceCalibration,
@@ -643,7 +644,7 @@ class ScreenCaptureService : Service() {
                         suppressionReasons = emptyList()
                     ))
                     if (lossStreak >= 2) {
-                        prefs.edit().putLong("cooldownUntilMinute", signalMinute + 2L).apply()
+                        prefs.edit().putLong(cooldownPreferenceKey(prefs), signalMinute + 2L).apply()
                     }
                     val oldLines = prefs.getString("recentResults", "").orEmpty()
                         .split("\n").filter { it.isNotBlank() }
@@ -710,6 +711,12 @@ class ScreenCaptureService : Service() {
             }
             clearPendingSignal(prefs)
         }
+    }
+
+    private fun cooldownPreferenceKey(prefs: SharedPreferences): String {
+        val symbol = (prefs.getString("instrumentSymbol", "UNKNOWN") ?: "UNKNOWN")
+            .replace(Regex("[^A-Za-z0-9_-]"), "_")
+        return "cooldownUntilMinute_$symbol"
     }
 
     private fun buildTradeAuditRecord(
