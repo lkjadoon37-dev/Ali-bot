@@ -39,3 +39,5 @@ jobs:
           if-no-files-found: error
 
 # Trigger APK build for the validated price-action-ai changes.
+
+# Re-run APK build after correcting the FVG test fixture.
