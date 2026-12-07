@@ -356,7 +356,8 @@ class ScreenCaptureService : Service() {
                                         if (calibration != null) {
                                             levelOverlay?.update(
                                                 zones, calibration, sampler.plotBounds,
-                                                swings, analysisCandles.size, smcZones
+                                                swings, analysisCandles.size, smcZones,
+                                                sampler.candleCentersX
                                             )
                                         } else {
                                             levelOverlay?.clear()
