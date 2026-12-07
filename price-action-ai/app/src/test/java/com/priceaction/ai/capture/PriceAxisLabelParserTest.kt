@@ -6,13 +6,13 @@ import org.junit.Test
 
 class PriceAxisLabelParserTest {
     @Test fun parsesFiveDecimalForexQuotes() {
-        assertEquals(1.23456, PriceAxisLabelParser.parse("1.23456"), 1e-8)
+        assertEquals(1.23456, PriceAxisLabelParser.parse("1.23456")!!, 1e-8)
     }
 
     @Test fun parsesTwoDecimalQuotes() {
-        assertEquals(2350.50, PriceAxisLabelParser.parse("2,350.50"), 1e-8)
-        assertEquals(2350.50, PriceAxisLabelParser.parse("2350.50"), 1e-8)
-        assertEquals(123.45, PriceAxisLabelParser.parse("123.45"), 1e-8)
+        assertEquals(2350.50, PriceAxisLabelParser.parse("2,350.50")!!, 1e-8)
+        assertEquals(2350.50, PriceAxisLabelParser.parse("2350.50")!!, 1e-8)
+        assertEquals(123.45, PriceAxisLabelParser.parse("123.45")!!, 1e-8)
     }
 
     @Test fun rejectsTimesIntegersAndMalformedNumbers() {
