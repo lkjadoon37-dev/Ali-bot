@@ -444,6 +444,18 @@ class ScreenCaptureService : Service() {
                                     )
                                     // The next signal is queued only by the next M1 close.
                                 } else {
+                                    val insufficientHistoryReason =
+                                        "Not enough closed candles: $closedCount/$MIN_CLOSED_CANDLES"
+                                    appendTradeAudit(calibrationPrefs, buildTradeAuditRecord(
+                                        prefs = calibrationPrefs,
+                                        timestampMillis = signalMinute * 60000L,
+                                        direction = "NO_TRADE",
+                                        entryPrice = null,
+                                        exitPrice = null,
+                                        outcome = "NO_TRADE",
+                                        reasons = insufficientHistoryReason,
+                                        suppressionReasons = listOf(insufficientHistoryReason)
+                                    ))
                                     calibrationPrefs.edit()
                                         .putString("direction", "WAIT")
                                         .putString("signalOutput", "NO TRADE")
@@ -463,6 +475,16 @@ class ScreenCaptureService : Service() {
                                 }
                             }
                             .addOnFailureListener { error ->
+                                appendTradeAudit(prefs, buildTradeAuditRecord(
+                                    prefs = prefs,
+                                    timestampMillis = signalMinute * 60000L,
+                                    direction = "NO_TRADE",
+                                    entryPrice = null,
+                                    exitPrice = null,
+                                    outcome = "NO_TRADE",
+                                    reasons = "OCR analysis failed: ${error.javaClass.simpleName}",
+                                    suppressionReasons = listOf("OCR analysis failed; no signal permitted")
+                                ))
                                 prefs.edit()
                                     .putString(
                                         "calibration_status",
