@@ -109,7 +109,7 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
             false, snapshot.resistanceTouches, snapshot.resistanceStrength, "R1")
 
         // FVG and OB rectangles begin at their originating candle and extend right.
-        if (swingCandleCount > 0) smartMoneyZones.forEach { zone ->
+        if (swingCandleCount > 0) smartMoneyZones.filter { it.status != "FILLED" && it.status != "INVALID" }.forEach { zone ->
             val yTop = y(zone.topPrice) ?: return@forEach
             val yBottom = y(zone.bottomPrice) ?: return@forEach
             val zoneTop = minOf(yTop, yBottom)
