@@ -101,24 +101,8 @@ class PriceLevelAnalyzer(
             }
         }
 
-        // Preserve absolute full-wick extremes even when they occur at the first
-        // or last candle and cannot be confirmed by the two-sided pivot loop.
-        candles.indices.maxByOrNull { candles[it].high }?.let { index ->
-            if (highs.none { it.index == index }) {
-                val c = candles[index]
-                val rejection = c.upperWick / c.range >= 0.38 && c.closeLocation <= 0.38
-                highs += Reaction(index, c.high, if (rejection) 4 else 2, rejection,
-                    max(c.open, c.close), c.high)
-            }
-        }
-        candles.indices.minByOrNull { candles[it].low }?.let { index ->
-            if (lows.none { it.index == index }) {
-                val c = candles[index]
-                val rejection = c.lowerWick / c.range >= 0.38 && c.closeLocation >= 0.62
-                lows += Reaction(index, c.low, if (rejection) 4 else 2, rejection,
-                    c.low, min(c.open, c.close))
-            }
-        }
+        // Do not promote the first/last chart candle to a swing extreme:
+        // an edge candle has not received the required two closed bars of confirmation.
 
         fun buildZones(points: List<Reaction>, originalRole: LevelRole): List<Zone> {
             val clusters = mutableListOf<MutableList<Reaction>>()
