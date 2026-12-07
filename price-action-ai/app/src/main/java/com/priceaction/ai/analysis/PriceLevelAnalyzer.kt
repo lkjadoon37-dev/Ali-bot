@@ -172,8 +172,11 @@ class PriceLevelAnalyzer(
                 }
 
                 // A single confirmed swing wick preserves an absolute chart extreme.
-                // Multi-touch clusters retain the existing close-based rejection filter.
-                if (unique.size > 1 && effectiveRejections < unique.size) {
+                // Multi-touch zones need at least half of their independent reactions
+                // to produce a meaningful move away; requiring every touch to reject
+                // discarded otherwise useful levels after one weak/neutral retest.
+                val requiredRejections = (unique.size + 1) / 2
+                if (unique.size > 1 && effectiveRejections < requiredRejections) {
                     return@mapNotNull null
                 }
 
