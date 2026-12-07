@@ -8,13 +8,13 @@ class SmartMoneyConceptAnalyzerTest {
     @Test fun detectsBullishThreeCandleFairValueGap() {
         val candles = listOf(
             Candle(1.0000, 1.0010, 0.9998, 1.0005),
-            Candle(1.0005, 1.0012, 1.0002, 1.0010),
-            Candle(1.0025, 1.0035, 1.0022, 1.0032),
-            Candle(1.0032, 1.0040, 1.0030, 1.0038),
-            Candle(1.0038, 1.0042, 1.0035, 1.0040),
-            Candle(1.0040, 1.0044, 1.0038, 1.0042),
-            Candle(1.0042, 1.0046, 1.0040, 1.0044),
-            Candle(1.0044, 1.0048, 1.0042, 1.0046)
+            Candle(1.0005, 1.0011, 1.0002, 1.0008),
+            Candle(1.0008, 1.0012, 1.0004, 1.0009),
+            Candle(1.0009, 1.0011, 1.0003, 1.0006),
+            Candle(1.0006, 1.0010, 1.0002, 1.0007),
+            Candle(1.0007, 1.0012, 1.0005, 1.0010),
+            Candle(1.0010, 1.0040, 1.0009, 1.0039),
+            Candle(1.0040, 1.0045, 1.0025, 1.0042)
         )
         val zones = SmartMoneyConceptAnalyzer().analyze(candles)
         assertTrue(zones.any { it.kind == "FVG" && it.direction == "BULLISH" })
