@@ -11,6 +11,7 @@ class PriceAxisLabelParserTest {
 
     @Test fun parsesTwoDecimalQuotes() {
         assertEquals(2350.50, PriceAxisLabelParser.parse("2,350.50"), 1e-8)
+        assertEquals(2350.50, PriceAxisLabelParser.parse("2350.50"), 1e-8)
         assertEquals(123.45, PriceAxisLabelParser.parse("123.45"), 1e-8)
     }
 
