@@ -201,11 +201,9 @@ class PriceLevelAnalyzer(
                     lastTwo.size == 2 &&
                     lastTwo.all { it.close > upper + tolerance * 0.15 }
 
-                val role = when {
-                    brokeDown -> LevelRole.RESISTANCE
-                    brokeUp -> LevelRole.SUPPORT
-                    else -> originalRole
-                }
+                // A confirmed break removes the old level; do not relabel it
+                // as the opposite side on this same chart snapshot.
+                val role = originalRole
 
                 val recency = unique.maxOf { it.index }.toDouble() /
                     (candles.size - 1).coerceAtLeast(1)
@@ -247,10 +245,10 @@ class PriceLevelAnalyzer(
         }
 
         val supportCandidates = separated
-            .filter { it.role == LevelRole.SUPPORT && it.price <= current.close + tolerance }
+            .filter { it.role == LevelRole.SUPPORT && !it.brokeDownNow && it.price <= current.close + tolerance }
             .sortedByDescending { it.price }
         val resistanceCandidates = separated
-            .filter { it.role == LevelRole.RESISTANCE && it.price >= current.close - tolerance }
+            .filter { it.role == LevelRole.RESISTANCE && !it.brokeUpNow && it.price >= current.close - tolerance }
             .sortedBy { it.price }
 
         // Retain nearest levels plus the farthest true wick extreme on each side.
