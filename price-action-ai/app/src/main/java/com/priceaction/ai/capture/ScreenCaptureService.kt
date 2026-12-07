@@ -38,6 +38,7 @@ import com.priceaction.ai.analysis.PriceLevelSnapshot
 import com.priceaction.ai.analysis.AxisPricePoint
 import com.priceaction.ai.analysis.SwingStructureAnalyzer
 import com.priceaction.ai.analysis.SwingMark
+import com.priceaction.ai.analysis.SmartMoneyConceptAnalyzer
 
 class ScreenCaptureService : Service() {
     private var projection: MediaProjection? = null
@@ -58,6 +59,7 @@ class ScreenCaptureService : Service() {
     // Reused across completed M1 candles so the overlay can apply zone hysteresis.
     private val levelAnalyzer = PriceLevelAnalyzer()
     private val swingAnalyzer = SwingStructureAnalyzer()
+    private val smartMoneyAnalyzer = SmartMoneyConceptAnalyzer()
     private val textRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var lastOcrAttemptMs = 0L
     @Volatile private var ocrInProgress = false
@@ -346,13 +348,14 @@ class ScreenCaptureService : Service() {
                                     )
                                     val zones = levelAnalyzer.analyze(analysisCandles)
                                     val swings = swingAnalyzer.analyze(analysisCandles)
+                                    val smcZones = smartMoneyAnalyzer.analyze(analysisCandles)
                                     activeLevels = zones
                                     fastPriceMonitor.reset()
                                     mainHandler.post {
                                         if (calibration != null) {
                                             levelOverlay?.update(
                                                 zones, calibration, sampler.plotBounds,
-                                                swings, analysisCandles.size
+                                                swings, analysisCandles.size, smcZones
                                             )
                                         } else {
                                             levelOverlay?.clear()
@@ -385,6 +388,9 @@ class ScreenCaptureService : Service() {
                                         .putString("extremeSwingHigh", formatSwingMark(swings.extremeSwingHigh, realPriceCalibration))
                                         .putString("extremeSwingLow", formatSwingMark(swings.extremeSwingLow, realPriceCalibration))
                                         .putString("swingStructureSummary", swings.summary)
+                                        .putInt("fvgZones", smcZones.count { it.kind == "FVG" })
+                                        .putInt("orderBlockZones", smcZones.count { it.kind == "OB" })
+                                        .putString("smartMoneySummary", smcZones.joinToString(" | ") { "${it.direction} ${it.kind} ${it.status}" }.ifBlank { "No confirmed FVG / OB" })
                                         .putInt("confidence", signal.confidence)
                                         .putString(
                                             "reasons",
