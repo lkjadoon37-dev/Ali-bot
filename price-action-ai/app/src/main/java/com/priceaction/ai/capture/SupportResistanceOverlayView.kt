@@ -27,6 +27,7 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
     private var bounds: ScreenPlotBounds? = null
     private var swingSnapshot: SwingStructureSnapshot? = null
     private var swingCandleCount: Int = 0
+    private var candleCentersX: List<Float> = emptyList()
     private var smartMoneyZones: List<SmartMoneyZone> = emptyList()
 
     fun update(
@@ -35,13 +36,15 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         plot: ScreenPlotBounds?,
         swings: SwingStructureSnapshot? = null,
         candleCount: Int = 0,
-        smcZones: List<SmartMoneyZone> = emptyList()
+        smcZones: List<SmartMoneyZone> = emptyList(),
+        candleCenters: List<Float> = emptyList()
     ) {
         snapshot = levels
         calibration = scale
         bounds = plot
         swingSnapshot = swings
         swingCandleCount = candleCount
+        candleCentersX = candleCenters
         smartMoneyZones = smcZones
         invalidate()
     }
@@ -52,6 +55,7 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         bounds = null
         swingSnapshot = null
         swingCandleCount = 0
+        candleCentersX = emptyList()
         smartMoneyZones = emptyList()
         invalidate()
     }
@@ -111,21 +115,22 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         // Anchor each smart-money zone to its source candle, not a free-floating
         // chart coordinate. FVG spans its three source candles; an OB marks only
         // the opposing source candle. Both zone boundaries extend horizontally.
-        if (swingCandleCount > 0) {
-            val candleWidth = (right - left) / swingCandleCount.toFloat()
+        if (swingCandleCount > 0 && candleCentersX.size == swingCandleCount) {
+            val sortedSpacings = candleCentersX.zipWithNext { a, b -> b - a }.filter { it > 0f }.sorted()
+            val candleWidth = sortedSpacings.getOrNull(sortedSpacings.size / 2) ?: (right - left) / swingCandleCount.toFloat()
             smartMoneyZones.filter { it.status != "FILLED" && it.status != "INVALID" }.forEach { zone ->
-                if (zone.startIndex !in 0 until swingCandleCount) return@forEach
+                if (zone.startIndex !in candleCentersX.indices) return@forEach
                 val yTop = y(zone.topPrice) ?: return@forEach
                 val yBottom = y(zone.bottomPrice) ?: return@forEach
                 val zoneTop = minOf(yTop, yBottom)
                 val zoneBottom = maxOf(yTop, yBottom)
-                val sourceLeft = (left + zone.startIndex * candleWidth).coerceIn(left, right)
-                val sourceRightIndex = if (zone.kind == "FVG") {
-                    (zone.startIndex + 3).coerceAtMost(swingCandleCount)
-                } else {
-                    (zone.startIndex + 1).coerceAtMost(swingCandleCount)
-                }
-                val sourceRight = (left + sourceRightIndex * candleWidth).coerceIn(sourceLeft, right)
+                val sourceCenter = candleCentersX[zone.startIndex].coerceIn(left, right)
+                val sourceEndIndex = if (zone.kind == "FVG") {
+                    (zone.startIndex + 2).coerceAtMost(candleCentersX.lastIndex)
+                } else zone.startIndex
+                val sourceEndCenter = candleCentersX[sourceEndIndex].coerceIn(sourceCenter, right)
+                val sourceLeft = (sourceCenter - candleWidth / 2f).coerceAtLeast(left)
+                val sourceRight = (sourceEndCenter + candleWidth / 2f).coerceAtMost(right)
                 val color = when {
                     zone.kind == "FVG" && zone.direction == "BULLISH" -> FVG_BULL_COLOR
                     zone.kind == "FVG" -> FVG_BEAR_COLOR
@@ -141,8 +146,8 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
                     linePaint.strokeWidth = if (zone.kind == "OB") 2.5f else 1.8f
                     canvas.drawRect(sourceLeft, clippedTop, sourceRight, clippedBottom, linePaint)
                     // Keep both exact zone prices visible from the source candle onward.
-                    canvas.drawLine(sourceLeft, clippedTop, right, clippedTop, linePaint)
-                    canvas.drawLine(sourceLeft, clippedBottom, right, clippedBottom, linePaint)
+                    canvas.drawLine(sourceCenter, clippedTop, right, clippedTop, linePaint)
+                    canvas.drawLine(sourceCenter, clippedBottom, right, clippedBottom, linePaint)
                     textPaint.color = color
                     textPaint.textSize = 18f
                     val label = "${zone.direction} ${zone.kind} ${zone.status}"
@@ -154,10 +159,9 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         }
 
         fun drawSwing(mark: SwingMark) {
-            if (swingCandleCount <= 0) return
+            if (mark.candleIndex !in candleCentersX.indices) return
             val markerY = y(mark.price)?.coerceIn(top, bottom) ?: return
-            val markerX = (left + ((mark.candleIndex + 0.5f) / swingCandleCount) *
-                (right - left)).coerceIn(left + 12f, right - 12f)
+            val markerX = candleCentersX[mark.candleIndex].coerceIn(left + 2f, right - 2f)
             val isHigh = mark.kind == "SH" || mark.kind == "ESH"
             val color = when (mark.kind) {
                 "ESH" -> EXTREME_HIGH_COLOR
