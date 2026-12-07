@@ -209,8 +209,11 @@ class PriceLevelAnalyzer(
 
                 val recency = unique.maxOf { it.index }.toDouble() /
                     (candles.size - 1).coerceAtLeast(1)
-                val touchScore = if (unique.size == 1) 24 else (unique.size * 12).coerceAtMost(36)
-                val rejectionScore = (effectiveRejections * 12).coerceAtMost(36)
+                // Two independent tests are a developing zone, not automatically
+                // a strong one. Three spaced reactions plus actual rejection are needed
+                // before the score can enter the strong range.
+                val touchScore = (unique.size * 8).coerceAtMost(32)
+                val rejectionScore = (effectiveRejections * 10).coerceAtMost(30)
                 val spacingScore = when { unique.size >= 3 -> 12; unique.size == 2 -> 6; else -> 4 }
                 val recencyScore = (recency * 16).toInt()
                 val strength = (touchScore + rejectionScore +
