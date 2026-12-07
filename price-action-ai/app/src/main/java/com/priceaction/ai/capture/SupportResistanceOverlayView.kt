@@ -108,34 +108,48 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         } else drawZone(snapshot.resistanceLower, snapshot.resistanceUpper, snapshot.resistancePrice,
             false, snapshot.resistanceTouches, snapshot.resistanceStrength, "R1")
 
-        // FVG and OB rectangles begin at their originating candle and extend right.
-        if (swingCandleCount > 0) smartMoneyZones.filter { it.status != "FILLED" && it.status != "INVALID" }.forEach { zone ->
-            val yTop = y(zone.topPrice) ?: return@forEach
-            val yBottom = y(zone.bottomPrice) ?: return@forEach
-            val zoneTop = minOf(yTop, yBottom)
-            val zoneBottom = maxOf(yTop, yBottom)
-            val startX = (left + (zone.startIndex.toFloat() / swingCandleCount) * (right - left))
-                .coerceIn(left, right)
-            val color = when {
-                zone.kind == "FVG" && zone.direction == "BULLISH" -> FVG_BULL_COLOR
-                zone.kind == "FVG" -> FVG_BEAR_COLOR
-                zone.direction == "BULLISH" -> OB_BULL_COLOR
-                else -> OB_BEAR_COLOR
-            }
-            val alpha = if (zone.status == "FILLED" || zone.status == "INVALID") 0x10000000 else 0x38000000
-            fillPaint.color = (color and 0x00FFFFFF) or alpha
-            val clippedTop = zoneTop.coerceAtLeast(top)
-            val clippedBottom = zoneBottom.coerceAtMost(bottom)
-            if (clippedBottom > clippedTop && right > startX) {
-                canvas.drawRect(startX, clippedTop, right, clippedBottom, fillPaint)
-                linePaint.color = color
-                linePaint.strokeWidth = if (zone.kind == "OB") 2.5f else 1.8f
-                canvas.drawRect(startX, clippedTop, right, clippedBottom, linePaint)
-                textPaint.color = color
-                textPaint.textSize = 20f
-                canvas.drawText("${zone.direction} ${zone.kind} ${zone.status}",
-                    (startX + 5f).coerceAtMost(right - 150f),
-                    (clippedTop + 20f).coerceIn(top + 18f, bottom - 4f), textPaint)
+        // Anchor each smart-money zone to its source candle, not a free-floating
+        // chart coordinate. FVG spans its three source candles; an OB marks only
+        // the opposing source candle. Both zone boundaries extend horizontally.
+        if (swingCandleCount > 0) {
+            val candleWidth = (right - left) / swingCandleCount.toFloat()
+            smartMoneyZones.filter { it.status != "FILLED" && it.status != "INVALID" }.forEach { zone ->
+                if (zone.startIndex !in 0 until swingCandleCount) return@forEach
+                val yTop = y(zone.topPrice) ?: return@forEach
+                val yBottom = y(zone.bottomPrice) ?: return@forEach
+                val zoneTop = minOf(yTop, yBottom)
+                val zoneBottom = maxOf(yTop, yBottom)
+                val sourceLeft = (left + zone.startIndex * candleWidth).coerceIn(left, right)
+                val sourceRightIndex = if (zone.kind == "FVG") {
+                    (zone.startIndex + 3).coerceAtMost(swingCandleCount)
+                } else {
+                    (zone.startIndex + 1).coerceAtMost(swingCandleCount)
+                }
+                val sourceRight = (left + sourceRightIndex * candleWidth).coerceIn(sourceLeft, right)
+                val color = when {
+                    zone.kind == "FVG" && zone.direction == "BULLISH" -> FVG_BULL_COLOR
+                    zone.kind == "FVG" -> FVG_BEAR_COLOR
+                    zone.direction == "BULLISH" -> OB_BULL_COLOR
+                    else -> OB_BEAR_COLOR
+                }
+                fillPaint.color = (color and 0x00FFFFFF) or 0x38000000
+                val clippedTop = zoneTop.coerceAtLeast(top)
+                val clippedBottom = zoneBottom.coerceAtMost(bottom)
+                if (clippedBottom > clippedTop && sourceRight > sourceLeft) {
+                    canvas.drawRect(sourceLeft, clippedTop, sourceRight, clippedBottom, fillPaint)
+                    linePaint.color = color
+                    linePaint.strokeWidth = if (zone.kind == "OB") 2.5f else 1.8f
+                    canvas.drawRect(sourceLeft, clippedTop, sourceRight, clippedBottom, linePaint)
+                    // Keep both exact zone prices visible from the source candle onward.
+                    canvas.drawLine(sourceLeft, clippedTop, right, clippedTop, linePaint)
+                    canvas.drawLine(sourceLeft, clippedBottom, right, clippedBottom, linePaint)
+                    textPaint.color = color
+                    textPaint.textSize = 18f
+                    val label = "${zone.direction} ${zone.kind} ${zone.status}"
+                    val labelX = (sourceLeft + 3f).coerceAtMost((right - textPaint.measureText(label)).coerceAtLeast(left))
+                    canvas.drawText(label, labelX,
+                        (clippedTop + 18f).coerceIn(top + 18f, bottom - 4f), textPaint)
+                }
             }
         }
 
@@ -151,34 +165,27 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
                 "SH" -> SWING_HIGH_COLOR
                 else -> SWING_LOW_COLOR
             }
+            // A swing is a horizontal price level starting at its exact pivot candle.
             linePaint.color = color
             linePaint.strokeWidth = if (mark.isExtreme) 2.8f else 1.8f
+            canvas.drawLine(markerX, markerY, right, markerY, linePaint)
             canvas.drawCircle(markerX, markerY, if (mark.isExtreme) 5.5f else 3.5f, linePaint)
             textPaint.color = color
-            textPaint.textSize = if (mark.isExtreme) 23f else 20f
+            textPaint.textSize = if (mark.isExtreme) 20f else 18f
+            val label = mark.kind + " " + mark.structure
             val labelY = (if (isHigh) markerY - 10f else markerY + 24f)
                 .coerceIn(top + 22f, bottom - 6f)
-            val labelX = (markerX + 7f).coerceIn(left + 4f, right - 100f)
-            canvas.drawText(mark.kind + " " + mark.structure, labelX, labelY, textPaint)
+            val labelX = (markerX - textPaint.measureText(label) / 2f)
+                .coerceIn(left + 2f, (right - textPaint.measureText(label) - 2f).coerceAtLeast(left + 2f))
+            canvas.drawText(label, labelX, labelY, textPaint)
         }
 
         swingSnapshot?.let { swings ->
             val marks = (swings.regularSwingHighs + swings.regularSwingLows +
                 listOfNotNull(swings.extremeSwingHigh, swings.extremeSwingLow))
                 .sortedBy { it.candleIndex }
-            // Connect confirmed pivots chronologically so market structure is visible.
-            val points = marks.mapNotNull { mark ->
-                val px = (left + ((mark.candleIndex + 0.5f) / swingCandleCount) *
-                    (right - left)).coerceIn(left, right)
-                val py = y(mark.price)?.coerceIn(top, bottom)
-                if (py == null) null else px to py
-            }
-            linePaint.color = STRUCTURE_LINE_COLOR
-            linePaint.strokeWidth = 2.0f
-            for (i in 1 until points.size) {
-                canvas.drawLine(points[i - 1].first, points[i - 1].second,
-                    points[i].first, points[i].second, linePaint)
-            }
+            // Do not join alternating pivots with a zigzag. Each pivot draws
+            // its own horizontal price line from the originating candle.
             marks.forEach(::drawSwing)
         }
         textPaint.textSize = 25f
@@ -193,7 +200,6 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
         private const val SWING_LOW_COLOR = 0xFF64B5F6.toInt()
         private const val EXTREME_HIGH_COLOR = 0xFFFF5252.toInt()
         private const val EXTREME_LOW_COLOR = 0xFF00E676.toInt()
-        private const val STRUCTURE_LINE_COLOR = 0xFFE0E0E0.toInt()
         private const val FVG_BULL_COLOR = 0xFF26A69A.toInt()
         private const val FVG_BEAR_COLOR = 0xFFEF5350.toInt()
         private const val OB_BULL_COLOR = 0xFF42A5F5.toInt()
