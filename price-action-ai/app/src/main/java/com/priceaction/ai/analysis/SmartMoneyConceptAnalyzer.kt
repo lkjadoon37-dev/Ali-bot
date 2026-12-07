@@ -2,7 +2,7 @@ package com.priceaction.ai.analysis
 
 import com.priceaction.ai.Candle
 
-/** Detects three-candle fair-value gaps and displacement-confirmed order blocks. */
+/** Detects displacement- and structure-confirmed fair-value gaps and order blocks. */
 class SmartMoneyConceptAnalyzer(
     private val lookback: Int = 120,
     private val maxZonesPerType: Int = 4
@@ -16,19 +16,33 @@ class SmartMoneyConceptAnalyzer(
         val minGap = medianRange * 0.08
         val found = mutableListOf<SmartMoneyZone>()
 
-        for (middle in 1 until candles.lastIndex) {
+        // A gap alone is not enough for a valid FVG. The middle candle must
+        // show directional displacement and close through the recent structure.
+        for (middle in 5 until candles.lastIndex) {
             val first = candles[middle - 1]
+            val impulse = candles[middle]
             val third = candles[middle + 1]
-            if (third.low - first.high >= minGap) {
+            val structure = candles.subList(middle - 5, middle)
+            val displacement = impulse.range >= medianRange * 1.20 &&
+                impulse.bodyRatio >= 0.55
+            val bullishDisplacement = displacement && impulse.bullish &&
+                impulse.closeLocation >= 0.68 &&
+                impulse.close > structure.maxOf { it.high }
+            val bearishDisplacement = displacement && impulse.bearish &&
+                impulse.closeLocation <= 0.32 &&
+                impulse.close < structure.minOf { it.low }
+
+            if (bullishDisplacement && third.low - first.high >= minGap) {
                 val bottom = first.high
                 val top = third.low
                 val later = candles.drop(middle + 2)
+                // Full fill is reached only when price traverses the entire gap.
                 val filled = later.any { it.low <= bottom }
                 val mitigated = later.any { it.low < top && it.high > bottom }
                 found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BULLISH",
                     when { filled -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" })
             }
-            if (first.low - third.high >= minGap) {
+            if (bearishDisplacement && first.low - third.high >= minGap) {
                 val bottom = third.high
                 val top = first.low
                 val later = candles.drop(middle + 2)
@@ -43,7 +57,7 @@ class SmartMoneyConceptAnalyzer(
         // last opposing candle before that displacement: avoids arbitrary OB tags.
         for (i in 5 until candles.size) {
             val impulse = candles[i]
-            if (impulse.range < medianRange * 1.20) continue
+            if (impulse.range < medianRange * 1.20 || impulse.bodyRatio < 0.55) continue
             val prior = candles.subList(i - 5, i)
             val bullishBreak = impulse.bullish && impulse.closeLocation >= 0.72 &&
                 impulse.close > prior.maxOf { it.high }
@@ -58,6 +72,8 @@ class SmartMoneyConceptAnalyzer(
             val bottom = minOf(ob.open, ob.close)
             if (top <= bottom) continue
             val later = candles.drop(i + 1)
+            // Wick tests/mitigation do not invalidate an OB. Only a candle
+            // closing beyond the complete source-candle wick invalidates it.
             val invalidated = if (bullishBreak) later.any { it.close < ob.low }
                 else later.any { it.close > ob.high }
             val mitigated = later.any { it.low <= top && it.high >= bottom }
