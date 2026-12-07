@@ -118,10 +118,23 @@ class PriceActionEngine(
         if(levels.resistancePrice!=null&&priceScaleCalibrated)reasons+="Resistance ${"%.6f".format(java.util.Locale.US,levels.resistancePrice)} • strength ${levels.resistanceStrength}/100 • ${levels.resistanceTouches} swing tests" else if(levels.resistancePrice!=null)reasons+="Resistance zone detected in chart-relative coordinates; calibrate price scale to show exact price"
         if(levels.supportNear)reasons+="SUPPORT WARNING: avoid PUT until a confirmed close breaks support"
         if(levels.resistanceNear)reasons+="RESISTANCE WARNING: avoid CALL until a confirmed close breaks resistance"
-        if(levels.supportRejection){bull+=42.0;reasons+="Confirmed bullish rejection from repeated support";candleType="BULLISH SUPPORT REJECTION"}
-        if(levels.resistanceRejection){bear+=42.0;reasons+="Confirmed bearish rejection from repeated resistance";candleType="BEARISH RESISTANCE REJECTION"}
+        if(levels.supportRejection){reasons+="Confirmed bullish rejection from repeated support";candleType="BULLISH SUPPORT REJECTION"}
+        if(levels.resistanceRejection){reasons+="Confirmed bearish rejection from repeated resistance";candleType="BEARISH RESISTANCE REJECTION"}
         if(levels.supportBreakConfirmed)reasons+="Support break confirmed by two consecutive closed candles"
         if(levels.resistanceBreakConfirmed)reasons+="Resistance break confirmed by two consecutive closed candles"
+
+        // Score agreement across independently detected market-structure factors.
+        val analyzedCandles = previous + current
+        val swingStructure = SwingStructureAnalyzer().analyze(analyzedCandles)
+        val smartMoneyZones = SmartMoneyConceptAnalyzer().analyze(analyzedCandles)
+        val confluence = MarketConfluenceAnalyzer().analyze(
+            analyzedCandles, levels, swingStructure, smartMoneyZones
+        )
+        bull += confluence.bullishScore.toDouble()
+        bear += confluence.bearishScore.toDouble()
+        reasons += confluence.summary
+        reasons += confluence.bullishEvidence
+        reasons += confluence.bearishEvidence
         val conflictingLevelSetups=bullishLevelSetup&&bearishLevelSetup
 
         // Trigger on the exact closed candle that completes a strong pattern.
@@ -137,11 +150,13 @@ class PriceActionEngine(
         val bearishBreakoutConfirmation = priorRange.isNotEmpty() && current.close < priorRange.minOf { it.low }
         val bullishLevelConfirmation = bullishLevelSetup || levels.resistanceBreakConfirmed || roundEvent == "ROUND NUMBER BREAK UP"
         val bearishLevelConfirmation = bearishLevelSetup || levels.supportBreakConfirmed || roundEvent == "ROUND NUMBER BREAK DOWN"
-        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum, bullishBreakoutConfirmation, hasBullishCompletedPattern, bullishLevelConfirmation).count { it }
-        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum, bearishBreakoutConfirmation, hasBearishCompletedPattern, bearishLevelConfirmation).count { it }
+        val bullishConfluenceConfirmation = confluence.bullishScore >= 12
+        val bearishConfluenceConfirmation = confluence.bearishScore >= 12
+        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum, bullishBreakoutConfirmation, hasBullishCompletedPattern, bullishLevelConfirmation, bullishConfluenceConfirmation).count { it }
+        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum, bearishBreakoutConfirmation, hasBearishCompletedPattern, bearishLevelConfirmation, bearishConfluenceConfirmation).count { it }
         val bullishConfirmed = (hasBullishCompletedPattern && bull - bear >= 8.0) || (strongBullMomentum && bullishVotes >= 2 && bull - bear >= 24.0) || (bullishLevelSetup && bullishVotes >= 2 && bull - bear >= 24.0)
         val bearishConfirmed = (hasBearishCompletedPattern && bear - bull >= 8.0) || (strongBearMomentum && bearishVotes >= 2 && bear - bull >= 24.0) || (bearishLevelSetup && bearishVotes >= 2 && bear - bull >= 24.0)
-        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/5, SELL " + bearishVotes + "/5 factors"
+        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/6, SELL " + bearishVotes + "/6 factors"
         if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: no completed pattern or sufficient same-candle confirmation"
         if(conflictingLevelSetups)reasons+="Conflicting support/resistance reactions: WAIT"
 
