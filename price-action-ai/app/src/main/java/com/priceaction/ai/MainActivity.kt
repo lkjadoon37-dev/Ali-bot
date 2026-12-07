@@ -88,6 +88,8 @@ class MainActivity:ComponentActivity(){
      "\nExtreme swing high: " + p.getString("extremeSwingHigh", "—") +
      "\nExtreme swing low: " + p.getString("extremeSwingLow", "—") +
      "\nStructure: " + p.getString("swingStructureSummary", "Waiting for closed-candle structure") +
+     "\nFVG zones: " + p.getInt("fvgZones", 0) + " • Order blocks: " + p.getInt("orderBlockZones", 0) +
+     "\nSmart money: " + p.getString("smartMoneySummary", "Waiting for FVG / OB scan") +
      "\nCandle: " + p.getString("candleType", "WAITING") +
      "\nDetected candles: " + p.getInt("detectedCandles", 0) + " • closed: " + p.getInt("closedCandles", 0) +
      "\nPrice calibration: " + p.getString("calibration_status", "WAITING") + " • OCR labels: " + p.getInt("calibration_labels_detected", 0) +
