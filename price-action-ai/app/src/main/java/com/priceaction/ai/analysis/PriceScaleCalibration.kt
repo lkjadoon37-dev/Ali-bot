@@ -126,6 +126,11 @@ data class PriceScaleCalibration(
             if (usable.size < 2 || !chartTopY.isFinite() || !chartBottomY.isFinite() ||
                 chartBottomY <= chartTopY || !roundStep.isFinite() || roundStep <= 0.0
             ) return null
+            // On a normal price axis, lower screen positions must have lower prices.
+            // Reject OCR mixes (e.g. a quote badge/time fragment parsed as a tick)
+            // instead of fitting a plausible-looking but wrong calibration.
+            val ordered = usable.sortedBy { it.y }
+            if (!ordered.zipWithNext().all { (a, b) -> b.price < a.price }) return null
 
             val meanY = usable.map { it.y }.average()
             val meanPrice = usable.map { it.price }.average()
