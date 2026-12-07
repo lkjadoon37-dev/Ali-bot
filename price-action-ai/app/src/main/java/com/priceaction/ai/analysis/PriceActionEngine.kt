@@ -16,8 +16,38 @@ class PriceActionEngine(
 ) {
     private data class Pattern(val name: String, val side: Int, val weight: Double, val note: String)
 
-    fun analyze(current: Candle, previous: List<Candle>, priceScaleCalibrated: Boolean = false): Signal {
+    fun analyze(
+        current: Candle,
+        previous: List<Candle>,
+        priceScaleCalibrated: Boolean = false,
+        ocrLabelsCount: Int = 2,
+        coordinateCalibrationVerified: Boolean = true,
+        cooldownActive: Boolean = false
+    ): Signal {
         val reasons = mutableListOf<String>()
+        val calibrationFailure = when {
+            ocrLabelsCount <= 0 -> "NO_TRADE: OCR price-axis labels unavailable"
+            !coordinateCalibrationVerified -> "NO_TRADE: chart coordinate calibration is unverified"
+            else -> null
+        }
+        if (calibrationFailure != null) {
+            return Signal(Direction.WAIT, 0, listOf(calibrationFailure), 0, 0,
+                "CALIBRATION BLOCKED", "NOT CALIBRATED", levelWarning = calibrationFailure)
+        }
+        if (cooldownActive) {
+            return Signal(Direction.WAIT, 0, listOf("NO_TRADE: post-loss cooldown is active"),
+                0, 0, "COOLDOWN", "NOT CALIBRATED")
+        }
+        val recentRangesForChop = (previous + current).takeLast(6).map { it.range }.sorted()
+        val medianRangeForChop = recentRangesForChop.getOrNull(recentRangesForChop.size / 2) ?: current.range
+        val lowDisplacementBars = (previous + current).takeLast(5).count {
+            it.range < medianRangeForChop * 0.55 && it.bodyRatio < 0.45
+        }
+        if (lowDisplacementBars >= 3) {
+            return Signal(Direction.WAIT, 0,
+                listOf("NO_TRADE: anti-chop filter blocked ${lowDisplacementBars}/5 low-displacement bars"),
+                0, 0, "LOW DISPLACEMENT", "NOT CALIBRATED")
+        }
         val range = current.range
         val bodyRatio = current.bodyRatio
         val upperRatio = current.upperWick / range
@@ -135,7 +165,23 @@ class PriceActionEngine(
         reasons += confluence.summary
         reasons += confluence.bullishEvidence
         reasons += confluence.bearishEvidence
-        val conflictingLevelSetups=bullishLevelSetup&&bearishLevelSetup
+        val conflictingLevelSetups = bullishLevelSetup && bearishLevelSetup
+        val activeBullishFvg = smartMoneyZones.any {
+            it.kind == "FVG" && it.direction == "BULLISH" &&
+                it.status != "FILLED" && it.status != "INVALID" &&
+                current.high >= it.bottomPrice && current.low <= it.topPrice
+        }
+        val activeBearishFvg = smartMoneyZones.any {
+            it.kind == "FVG" && it.direction == "BEARISH" &&
+                it.status != "FILLED" && it.status != "INVALID" &&
+                current.high >= it.bottomPrice && current.low <= it.topPrice
+        }
+        val opposingStructureConflict =
+            (current.bearish && activeBullishFvg && !levels.supportBreakConfirmed) ||
+            (current.bullish && activeBearishFvg && !levels.resistanceBreakConfirmed)
+        if (opposingStructureConflict) {
+            reasons += "OPPOSING STRUCTURE CONFLICT: active FVG opposes candle direction without confirmed structure break"
+        }
 
         // Trigger on the exact closed candle that completes a strong pattern.
         // Do not impose an arbitrary 12-candle wait or require a later candle.
@@ -152,19 +198,33 @@ class PriceActionEngine(
         val bearishLevelConfirmation = bearishLevelSetup || levels.supportBreakConfirmed || roundEvent == "ROUND NUMBER BREAK DOWN"
         val bullishConfluenceConfirmation = confluence.bullishScore >= 12
         val bearishConfluenceConfirmation = confluence.bearishScore >= 12
-        val bullishVotes = listOf(bullishTrendConfirmation, strongBullMomentum, bullishBreakoutConfirmation, hasBullishCompletedPattern, bullishLevelConfirmation, bullishConfluenceConfirmation).count { it }
-        val bearishVotes = listOf(bearishTrendConfirmation, strongBearMomentum, bearishBreakoutConfirmation, hasBearishCompletedPattern, bearishLevelConfirmation, bearishConfluenceConfirmation).count { it }
-        val bullishConfirmed = (hasBullishCompletedPattern && bull - bear >= 8.0) || (strongBullMomentum && bullishVotes >= 2 && bull - bear >= 24.0) || (bullishLevelSetup && bullishVotes >= 2 && bull - bear >= 24.0)
-        val bearishConfirmed = (hasBearishCompletedPattern && bear - bull >= 8.0) || (strongBearMomentum && bearishVotes >= 2 && bear - bull >= 24.0) || (bearishLevelSetup && bearishVotes >= 2 && bear - bull >= 24.0)
-        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/6, SELL " + bearishVotes + "/6 factors"
-        if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: no completed pattern or sufficient same-candle confirmation"
-        if(conflictingLevelSetups)reasons+="Conflicting support/resistance reactions: WAIT"
+        val bullishVotes = listOf(
+            bullishTrendConfirmation, strongBullMomentum, bullishBreakoutConfirmation,
+            hasBullishCompletedPattern, bullishLevelConfirmation, bullishConfluenceConfirmation
+        ).count { it }
+        val bearishVotes = listOf(
+            bearishTrendConfirmation, strongBearMomentum, bearishBreakoutConfirmation,
+            hasBearishCompletedPattern, bearishLevelConfirmation, bearishConfluenceConfirmation
+        ).count { it }
+        val bullishStructureAlignment = swingStructure.summary.contains("HH / HL")
+        val bearishStructureAlignment = swingStructure.summary.contains("LH / LL")
+        val bullishCloseMomentum = current.bullish && current.closeLocation >= 0.60 && !momentumConflict
+        val bearishCloseMomentum = current.bearish && current.closeLocation <= 0.40 && !momentumConflict
+        val bullishConfirmed = bullishVotes >= 4 && bullishStructureAlignment &&
+            bullishLevelConfirmation && bullishCloseMomentum && bull - bear >= 24.0
+        val bearishConfirmed = bearishVotes >= 4 && bearishStructureAlignment &&
+            bearishLevelConfirmation && bearishCloseMomentum && bear - bull >= 24.0
+        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/6, SELL " + bearishVotes + "/6 factors (minimum 4/6)"
+        if (!bullishStructureAlignment && !bearishStructureAlignment) reasons += "NO_TRADE: swing structure is not directionally confirmed"
+        if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: requires at least 4/6 confirmations plus aligned swing structure, valid level and candle-close momentum"
+        if (conflictingLevelSetups) reasons += "Conflicting support/resistance reactions: WAIT"
+        if (opposingStructureConflict) reasons += "NO_TRADE: opposing active FVG structure has not been broken"
 
         val buyPct = (100.0 * bull / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val sellPct = (100.0 * bear / (bull + bear + 18.0)).roundToInt().coerceIn(0, 100)
         val difference = bull - bear
         val direction = when {
-            conflictingLevelSetups || momentumConflict -> Direction.WAIT
+            conflictingLevelSetups || momentumConflict || opposingStructureConflict -> Direction.WAIT
             bullishConfirmed && !bearishConfirmed -> Direction.CALL
             bearishConfirmed && !bullishConfirmed -> Direction.PUT
             else -> Direction.WAIT
