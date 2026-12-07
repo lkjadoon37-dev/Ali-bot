@@ -344,7 +344,8 @@ class ScreenCaptureService : Service() {
                                         formingCandle
                                     }
                                     recordSignalOutcomeAndQueue(
-                                        calibrationPrefs, signalMinute, closed, nextOpenCandle, signal
+                                        calibrationPrefs, signalMinute, closed, nextOpenCandle, signal,
+                                        realPriceCalibration
                                     )
                                     val zones = levelAnalyzer.analyze(analysisCandles)
                                     val swings = swingAnalyzer.analyze(analysisCandles)
@@ -586,7 +587,8 @@ class ScreenCaptureService : Service() {
         signalMinute: Long,
         closedCandle: Candle,
         nextOpenCandle: Candle,
-        newSignal: Signal
+        newSignal: Signal,
+        pricesCalibrated: Boolean
     ) {
         val pendingDirectionName = prefs.getString("pendingDirection", Direction.WAIT.name)
             ?: Direction.WAIT.name
@@ -596,9 +598,10 @@ class ScreenCaptureService : Service() {
             if (pendingEntryMinute == signalMinute) {
                 val entryPrice = prefs.getString("pendingEntryPrice", null)?.toDoubleOrNull()
                 val pendingDirection = Direction.valueOf(pendingDirectionName)
-                val outcome = entryPrice?.let {
-                    SignalOutcomeEvaluator.evaluate(pendingDirection, it, closedCandle.close)
-                }
+                val entryWasCalibrated = prefs.getBoolean("pendingPriceCalibrated", false)
+                val outcome = if (pricesCalibrated && entryWasCalibrated) {
+                    entryPrice?.let { SignalOutcomeEvaluator.evaluate(pendingDirection, it, closedCandle.close) }
+                } else null
                 if (entryPrice != null && outcome != null) {
                     val wins = prefs.getInt("wins", 0) + if (outcome.name == "WIN") 1 else 0
                     val losses = prefs.getInt("losses", 0) + if (outcome.name == "LOSS") 1 else 0
@@ -630,6 +633,9 @@ class ScreenCaptureService : Service() {
                         .putString("lastOutcomeDetails", resultLine)
                         .putString("recentResults", recentResults)
                         .apply()
+                } else {
+                    // No trustworthy same-scale entry/exit pair: exclude it from win rate.
+                    prefs.edit().putInt("missedSignals", prefs.getInt("missedSignals", 0) + 1).apply()
                 }
                 clearPendingSignal(prefs)
             } else if (pendingEntryMinute >= 0L && pendingEntryMinute < signalMinute) {
@@ -647,6 +653,7 @@ class ScreenCaptureService : Service() {
                 .putLong("pendingEntryMinute", signalMinute + 1L)
                 .putLong("pendingSignalMinute", signalMinute)
                 .putInt("pendingConfidence", newSignal.confidence)
+                .putBoolean("pendingPriceCalibrated", pricesCalibrated)
                 .apply()
         } else {
             clearPendingSignal(prefs)
@@ -660,6 +667,7 @@ class ScreenCaptureService : Service() {
             .remove("pendingEntryMinute")
             .remove("pendingSignalMinute")
             .remove("pendingConfidence")
+            .remove("pendingPriceCalibrated")
             .apply()
     }
 
