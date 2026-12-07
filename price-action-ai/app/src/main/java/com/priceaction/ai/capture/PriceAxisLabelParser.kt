@@ -8,7 +8,7 @@ package com.priceaction.ai.capture
  */
 object PriceAxisLabelParser {
     private val pricePattern = Regex(
-        "(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,3})\\.\\d{2,8}(?!\\d)"
+        "(?<![\\d.])(?:\\d{1,3}(?:,\\d{3})+|\\d{1,12})\\.\\d{2,8}(?!\\d)"
     )
 
     fun parse(line: String): Double? {
