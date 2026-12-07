@@ -53,18 +53,41 @@ class SmartMoneyConceptAnalyzer(
             }
         }
 
-        // Require an impulsive close beyond the prior five-candle range and the
-        // last opposing candle before that displacement: avoids arbitrary OB tags.
+        // An OB is valid only when a displacement candle closes through the
+        // latest already-confirmed two-sided swing pivot. The pivot has two
+        // closed bars to its right before the displacement candle is evaluated.
         for (i in 5 until candles.size) {
             val impulse = candles[i]
             if (impulse.range < medianRange * 1.20 || impulse.bodyRatio < 0.55) continue
-            val prior = candles.subList(i - 5, i)
+
+            val priorEndExclusive = i - 2
+            val confirmedHighs = (2 until priorEndExclusive).mapNotNull { pivotIndex ->
+                val pivot = candles[pivotIndex]
+                val left = (pivotIndex - 2 until pivotIndex).map { candles[it].high }
+                val right = (pivotIndex + 1..pivotIndex + 2).map { candles[it].high }
+                val prominence = pivot.high - maxOf(left.maxOrNull() ?: pivot.high, right.maxOrNull() ?: pivot.high)
+                if (left.all { it <= pivot.high } && right.all { it < pivot.high } &&
+                    prominence >= medianRange * 0.18
+                ) pivotIndex to pivot.high else null
+            }
+            val confirmedLows = (2 until priorEndExclusive).mapNotNull { pivotIndex ->
+                val pivot = candles[pivotIndex]
+                val left = (pivotIndex - 2 until pivotIndex).map { candles[it].low }
+                val right = (pivotIndex + 1..pivotIndex + 2).map { candles[it].low }
+                val prominence = minOf(left.minOrNull() ?: pivot.low, right.minOrNull() ?: pivot.low) - pivot.low
+                if (left.all { it >= pivot.low } && right.all { it > pivot.low } &&
+                    prominence >= medianRange * 0.18
+                ) pivotIndex to pivot.low else null
+            }
+            val brokenSwingHigh = confirmedHighs.lastOrNull()
+            val brokenSwingLow = confirmedLows.lastOrNull()
             val bullishBreak = impulse.bullish && impulse.closeLocation >= 0.72 &&
-                impulse.close > prior.maxOf { it.high }
+                brokenSwingHigh != null && impulse.close > brokenSwingHigh.second
             val bearishBreak = impulse.bearish && impulse.closeLocation <= 0.28 &&
-                impulse.close < prior.minOf { it.low }
+                brokenSwingLow != null && impulse.close < brokenSwingLow.second
             if (!bullishBreak && !bearishBreak) continue
-            val obIndex = (i - 1 downTo i - 5).firstOrNull { index ->
+
+            val obIndex = (i - 1 downTo maxOf(0, i - 5)).firstOrNull { index ->
                 if (bullishBreak) candles[index].bearish else candles[index].bullish
             } ?: continue
             val ob = candles[obIndex]
