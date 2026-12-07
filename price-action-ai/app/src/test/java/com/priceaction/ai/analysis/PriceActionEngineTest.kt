@@ -39,7 +39,7 @@ class PriceActionEngineTest {
         assertEquals(Direction.WAIT, s.direction)
     }
 
-    @Test fun sustainedBullishSequenceCallsInsteadOfStaleBearishBias() {
+    @Test fun sustainedBullishSequenceWithoutStructureAndLevelMustWait() {
         val history = listOf(
             Candle(1.1000, 1.1012, 1.0998, 1.1010),
             Candle(1.1010, 1.1020, 1.1008, 1.1018),
@@ -48,11 +48,11 @@ class PriceActionEngineTest {
         )
         val latestClosed = Candle(1.1032, 1.1040, 1.1030, 1.1038)
         val s = engine.analyze(latestClosed, history)
-        assertEquals(Direction.CALL, s.direction)
-        assertTrue(s.reasons.any { it.contains("Confirmed bullish momentum") })
+        assertEquals(Direction.WAIT, s.direction)
+        assertTrue(s.reasons.any { it.contains("minimum 4/6") })
     }
 
-    @Test fun sustainedBearishSequencePuts() {
+    @Test fun sustainedBearishSequenceWithoutStructureAndLevelMustWait() {
         val history = listOf(
             Candle(1.1040, 1.1042, 1.1028, 1.1030),
             Candle(1.1030, 1.1032, 1.1020, 1.1022),
@@ -61,12 +61,12 @@ class PriceActionEngineTest {
         )
         val latestClosed = Candle(1.1008, 1.1010, 1.1000, 1.1002)
         val s = engine.analyze(latestClosed, history)
-        assertEquals(Direction.PUT, s.direction)
-        assertTrue(s.reasons.any { it.contains("Confirmed bearish momentum") })
+        assertEquals(Direction.WAIT, s.direction)
+        assertTrue(s.reasons.any { it.contains("minimum 4/6") })
     }
 
 
-    @Test fun repeatedStrongSupportRejectionCallsAfterBullishClose() {
+    @Test fun supportRejectionAloneDoesNotBypassStrictConfluence() {
         val history = listOf(
             Candle(1.1020, 1.1030, 1.1000, 1.1025),
             Candle(1.1025, 1.1032, 1.1001, 1.1010),
@@ -75,7 +75,7 @@ class PriceActionEngineTest {
         )
         val bullishBounce = Candle(1.1004, 1.1020, 1.1000, 1.1018)
         val s = engine.analyze(bullishBounce, history)
-        assertEquals(Direction.CALL, s.direction)
+        assertEquals(Direction.WAIT, s.direction)
         assertTrue(s.supportLevel == null)
     }
 
@@ -112,11 +112,11 @@ class PriceActionEngineTest {
         assertTrue(levels.supportPrice!=null);assertTrue(levels.supportTouches>=3);assertTrue(levels.supportStrength>=55);assertTrue(levels.supportRejection)
         assertTrue(levels.supportNear)
     }
-    @Test fun bearishEngulfingSignalsOnItsOwnCompletedCandle() {
+    @Test fun bearishEngulfingAloneDoesNotBypassStrictConfluence() {
         val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
         val engulfing=Candle(1.1022,1.1023,1.1000,1.1002)
         val signal=engine.analyze(engulfing,history)
-        assertEquals(Direction.PUT,signal.direction)
+        assertEquals(Direction.WAIT,signal.direction)
         assertTrue(signal.reasons.any{it.contains("SELL setup completed on this closed candle")})
     }
 
@@ -132,7 +132,7 @@ class PriceActionEngineTest {
         assertTrue(levels.resistanceNear)
     }
 
-    @Test fun hammerSignalsOnItsOwnCompletedCandle() {
+    @Test fun hammerAloneDoesNotBypassStrictConfluence() {
         val history=listOf(
             Candle(1.1030,1.1032,1.1020,1.1022),
             Candle(1.1022,1.1024,1.1010,1.1012),
@@ -141,7 +141,31 @@ class PriceActionEngineTest {
         )
         val confirmation=Candle(1.1006,1.1008,1.0989,1.1007)
         val signal=engine.analyze(confirmation,history)
-        assertEquals(Direction.CALL, signal.direction)
+        assertEquals(Direction.WAIT, signal.direction)
         assertTrue(signal.reasons.any{it.contains("BUY setup completed on this closed candle")})
+    }
+
+    @Test fun missingOcrPriceLabelsHardBlocksSignals() {
+        val c = Candle(1.1000, 1.1060, 1.0998, 1.1058)
+        val signal = engine.analyze(c, emptyList(), priceScaleCalibrated = false,
+            ocrLabelsCount = 0, coordinateCalibrationVerified = false)
+        assertEquals(Direction.WAIT, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("OCR price-axis labels unavailable") })
+    }
+
+    @Test fun unverifiedCoordinateCalibrationHardBlocksSignals() {
+        val c = Candle(1.1000, 1.1060, 1.0998, 1.1058)
+        val signal = engine.analyze(c, emptyList(), priceScaleCalibrated = true,
+            ocrLabelsCount = 2, coordinateCalibrationVerified = false)
+        assertEquals(Direction.WAIT, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("coordinate calibration is unverified") })
+    }
+
+    @Test fun postLossCooldownHardBlocksSignals() {
+        val c = Candle(1.1000, 1.1060, 1.0998, 1.1058)
+        val signal = engine.analyze(c, emptyList(), priceScaleCalibrated = true,
+            ocrLabelsCount = 2, coordinateCalibrationVerified = true, cooldownActive = true)
+        assertEquals(Direction.WAIT, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("cooldown is active") })
     }
 }
