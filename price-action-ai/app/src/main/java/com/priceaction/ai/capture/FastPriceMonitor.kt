@@ -5,6 +5,7 @@ import android.graphics.Color
 import com.priceaction.ai.analysis.PriceLevelSnapshot
 import com.priceaction.ai.analysis.PriceScaleCalibration
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Lightweight live monitor used after the initial chart analysis.
@@ -92,10 +93,18 @@ internal class FastPriceMonitor {
             ?.takeIf { it.isFinite() && it > 0.0 }
             ?: return Reading(null, markerY, Break.NONE)
 
-        val support = levels.supportZones.minByOrNull { it.distanceFromCurrentPrice }
-            ?: levels.supportZone
-        val resistance = levels.resistanceZones.minByOrNull { it.distanceFromCurrentPrice }
-            ?: levels.resistanceZone
+        // A chart/pair/zoom change can leave a previous scan's zones in memory.
+        // Never compare the live quote with levels outside this scan's calibrated range.
+        val rangeLow = min(scale.topPrice, scale.bottomPrice)
+        val rangeHigh = max(scale.topPrice, scale.bottomPrice)
+        fun inActiveRange(zone: com.priceaction.ai.analysis.PriceZone): Boolean =
+            zone.centerPrice in rangeLow..rangeHigh
+        val support = levels.supportZones.filter(::inActiveRange)
+            .minByOrNull { it.distanceFromCurrentPrice }
+            ?: levels.supportZone?.takeIf(::inActiveRange)
+        val resistance = levels.resistanceZones.filter(::inActiveRange)
+            .minByOrNull { it.distanceFromCurrentPrice }
+            ?: levels.resistanceZone?.takeIf(::inActiveRange)
 
         val supportBuffer = max(price * 0.000015, 1e-8)
         val resistanceBuffer = max(price * 0.000015, 1e-8)
