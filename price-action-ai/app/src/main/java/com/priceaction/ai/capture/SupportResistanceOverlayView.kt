@@ -152,8 +152,14 @@ internal class SupportResistanceOverlayView(context: Context) : View(context) {
                     textPaint.textSize = 18f
                     val label = "${zone.direction} ${zone.kind} ${zone.status}"
                     val labelX = (sourceLeft + 3f).coerceAtMost((right - textPaint.measureText(label)).coerceAtLeast(left))
-                    canvas.drawText(label, labelX,
-                        (clippedTop + 18f).coerceIn(top + 18f, bottom - 4f), textPaint)
+                    val labelY = (clippedTop + 18f).coerceIn(top + 18f, bottom - 4f)
+                    canvas.drawText(label, labelX, labelY, textPaint)
+                    // Show the qualification reason beside the zone, not just its colour.
+                    val reason = zone.validationReason.take(72)
+                    textPaint.textSize = 14f
+                    canvas.drawText(reason, labelX,
+                        (labelY + 16f).coerceAtMost(bottom - 3f), textPaint)
+                    textPaint.textSize = 18f
                 }
             }
         }
