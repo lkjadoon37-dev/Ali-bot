@@ -13,7 +13,6 @@ class SmartMoneyConceptAnalyzer(
         val ranges = candles.map { it.range }.filter { it.isFinite() && it > 0.0 }.sorted()
         val medianRange = ranges.getOrNull(ranges.size / 2) ?: return emptyList()
         if (medianRange <= 0.0) return emptyList()
-        val minGap = medianRange * 0.08
         val found = mutableListOf<SmartMoneyZone>()
 
         // A structure pivot is confirmed only after two closed candles on its
@@ -66,19 +65,29 @@ class SmartMoneyConceptAnalyzer(
                 val bottom = first.high
                 val top = third.low
                 val later = candles.drop(middle + 2)
-                val filled = later.any { it.low <= bottom }
+                val fillIndex = later.indexOfFirst { it.low <= bottom }
                 val mitigated = later.any { it.low < top && it.high > bottom }
-                found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BULLISH",
-                    when { filled -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" })
+                val status = when { fillIndex >= 0 -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" }
+                val reason = when (status) {
+                    "FILLED" -> "Invalidated: fully filled through the distal boundary"
+                    "MITIGATED" -> "Valid: partial mitigation; distal boundary remains intact"
+                    else -> "Valid: three-candle wick gap + bullish displacement + confirmed swing-high BOS"
+                }
+                found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BULLISH", status, reason)
             }
             if (bearishDisplacement && first.low - third.high >= requiredGap) {
                 val bottom = third.high
                 val top = first.low
                 val later = candles.drop(middle + 2)
-                val filled = later.any { it.high >= top }
+                val fillIndex = later.indexOfFirst { it.high >= top }
                 val mitigated = later.any { it.high > bottom && it.low < top }
-                found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BEARISH",
-                    when { filled -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" })
+                val status = when { fillIndex >= 0 -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" }
+                val reason = when (status) {
+                    "FILLED" -> "Invalidated: fully filled through the distal boundary"
+                    "MITIGATED" -> "Valid: partial mitigation; distal boundary remains intact"
+                    else -> "Valid: three-candle wick gap + bearish displacement + confirmed swing-low BOS"
+                }
+                found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BEARISH", status, reason)
             }
         }
 
@@ -108,12 +117,22 @@ class SmartMoneyConceptAnalyzer(
             val bottom = ob.low
             if (top <= bottom) continue
             val later = candles.drop(i + 1)
-            val invalidated = if (bullishBreak) later.any { it.close < ob.low }
-                else later.any { it.close > ob.high }
+            // Invalidation is permanent for this source zone: any later CLOSED
+            // candle closing beyond the distal wick boundary kills the zone.
+            // Re-tests/recoveries after that close can never restore it.
+            val invalidationIndex = later.indexOfFirst { candle ->
+                if (bullishBreak) candle.close < ob.low else candle.close > ob.high
+            }
             val mitigated = later.any { it.low <= top && it.high >= bottom }
+            val status = when { invalidationIndex >= 0 -> "INVALID"; mitigated -> "MITIGATED"; else -> "FRESH" }
+            val reason = when {
+                status == "INVALID" -> "Invalidated permanently: closed beyond the distal wick boundary"
+                status == "MITIGATED" -> "Valid: last opposing candle + displacement + confirmed BOS; mitigation only"
+                bullishBreak -> "Valid: last bearish source candle + bullish displacement + confirmed swing-high BOS"
+                else -> "Valid: last bullish source candle + bearish displacement + confirmed swing-low BOS"
+            }
             found += SmartMoneyZone(obIndex, top, bottom, "OB",
-                if (bullishBreak) "BULLISH" else "BEARISH",
-                when { invalidated -> "INVALID"; mitigated -> "MITIGATED"; else -> "FRESH" })
+                if (bullishBreak) "BULLISH" else "BEARISH", status, reason)
         }
 
         return found
@@ -133,5 +152,6 @@ data class SmartMoneyZone(
     val bottomPrice: Double,
     val kind: String,
     val direction: String,
-    val status: String
+    val status: String,
+    val validationReason: String = ""
 )
