@@ -75,7 +75,7 @@ class PriceActionEngineTest {
             Candle(1.1010, 1.1020, 1.1000, 1.1015),
             Candle(1.1015, 1.1018, 1.1001, 1.1002)
         )
-        val bullishBounce = Candle(1.1004, 1.1020, 1.1000, 1.1018)
+        val bullishBounce = Candle(1.1000, 1.1020, 1.1000, 1.1018)
         val s = engine.analyze(bullishBounce, history)
         assertEquals(Direction.CALL, s.direction)
         assertTrue(s.reasons.any { it.contains("SIGNAL BASIS: BULLISH CANDLESTICK PATTERN") })
