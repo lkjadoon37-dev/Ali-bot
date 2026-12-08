@@ -168,12 +168,12 @@ class PriceActionEngine(
         val conflictingLevelSetups = bullishLevelSetup && bearishLevelSetup
         val activeBullishFvg = smartMoneyZones.any {
             it.kind == "FVG" && it.direction == "BULLISH" &&
-                it.status != "FILLED" && it.status != "INVALID" &&
+                it.status == "OPEN" &&
                 current.high >= it.bottomPrice && current.low <= it.topPrice
         }
         val activeBearishFvg = smartMoneyZones.any {
             it.kind == "FVG" && it.direction == "BEARISH" &&
-                it.status != "FILLED" && it.status != "INVALID" &&
+                it.status == "OPEN" &&
                 current.high >= it.bottomPrice && current.low <= it.topPrice
         }
         val opposingStructureConflict =

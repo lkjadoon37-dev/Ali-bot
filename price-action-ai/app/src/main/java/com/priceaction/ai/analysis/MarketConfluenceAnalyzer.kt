@@ -20,7 +20,7 @@ class MarketConfluenceAnalyzer {
         val current = candles.lastOrNull() ?: return MarketConfluenceSnapshot()
         val recent = candles.takeLast(20).map { it.range }.filter { it.isFinite() && it > 0.0 }.sorted()
         val typicalRange = recent.getOrNull(recent.size / 2) ?: current.range
-        val nearDistance = max(typicalRange * 0.70, 1e-9)
+        val nearDistance = max(typicalRange * 0.35, 1e-9)
         var bull = 0
         var bear = 0
         val bullEvidence = mutableListOf<String>()
@@ -86,7 +86,8 @@ class MarketConfluenceAnalyzer {
         }
 
         val activeZones = zones.filter { zone ->
-            zone.status != "FILLED" && zone.status != "INVALID" &&
+            (zone.kind == "FVG" && zone.status == "OPEN" ||
+                zone.kind == "OB" && zone.status == "FRESH") &&
                 zone.topPrice.isFinite() && zone.bottomPrice.isFinite() &&
                 zone.topPrice > zone.bottomPrice && overlapsOrNear(zone)
         }

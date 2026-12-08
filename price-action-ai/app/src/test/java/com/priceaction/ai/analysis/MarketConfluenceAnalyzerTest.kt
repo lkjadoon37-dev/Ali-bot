@@ -65,6 +65,19 @@ class MarketConfluenceAnalyzerTest {
         assertEquals(0, result.bearishScore)
     }
 
+    @Test fun mitigatedFvgAndOrderBlockDoNotAddActiveConfluence() {
+        val candles = listOf(Candle(1.1000, 1.1010, 1.0990, 1.1008))
+        val zones = listOf(
+            SmartMoneyZone(1, 1.1020, 1.1000, "FVG", "BULLISH", "MITIGATED"),
+            SmartMoneyZone(2, 1.1015, 1.0995, "OB", "BULLISH", "MITIGATED")
+        )
+        val result = MarketConfluenceAnalyzer().analyze(
+            candles, PriceLevelSnapshot(), SwingStructureSnapshot(), zones
+        )
+        assertEquals(0, result.bullishScore)
+        assertEquals(0, result.bearishScore)
+    }
+
     @Test fun emptyHistoryProducesZeroConfluence() {
         val result = MarketConfluenceAnalyzer().analyze(
             emptyList(), PriceLevelSnapshot(), SwingStructureSnapshot(), emptyList()

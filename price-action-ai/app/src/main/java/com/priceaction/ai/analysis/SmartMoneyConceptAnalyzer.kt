@@ -16,33 +16,62 @@ class SmartMoneyConceptAnalyzer(
         val minGap = medianRange * 0.08
         val found = mutableListOf<SmartMoneyZone>()
 
-        // A gap alone is not enough for a valid FVG. The middle candle must
-        // show directional displacement and close through the recent structure.
+        // A structure pivot is confirmed only after two closed candles on its
+        // right. The impulse candle itself can never confirm its own breakout.
+        fun confirmedPivotBefore(endExclusive: Int, high: Boolean): Pair<Int, Double>? {
+            return (2 until endExclusive - 2).mapNotNull { pivotIndex ->
+                val pivot = candles[pivotIndex]
+                val left = (pivotIndex - 2 until pivotIndex).map {
+                    if (high) candles[it].high else candles[it].low
+                }
+                val right = (pivotIndex + 1..pivotIndex + 2).map {
+                    if (high) candles[it].high else candles[it].low
+                }
+                val prominence = if (high) {
+                    pivot.high - maxOf(left.maxOrNull() ?: pivot.high, right.maxOrNull() ?: pivot.high)
+                } else {
+                    minOf(left.minOrNull() ?: pivot.low, right.minOrNull() ?: pivot.low) - pivot.low
+                }
+                val pivotPrice = if (high) pivot.high else pivot.low
+                val isPivot = if (high) {
+                    left.all { it <= pivotPrice } && right.all { it < pivotPrice }
+                } else {
+                    left.all { it >= pivotPrice } && right.all { it > pivotPrice }
+                }
+                if (isPivot && prominence >= medianRange * 0.18) pivotIndex to pivotPrice else null
+            }.lastOrNull()
+        }
+
+        // FVG: require a real three-candle imbalance AND a strong middle
+        // displacement candle that closes beyond a previously confirmed swing.
+        // This prevents ordinary large candles / tiny wick gaps becoming FVGs.
         for (middle in 5 until candles.lastIndex) {
             val first = candles[middle - 1]
             val impulse = candles[middle]
             val third = candles[middle + 1]
-            val structure = candles.subList(middle - 5, middle)
-            val displacement = impulse.range >= medianRange * 1.20 &&
-                impulse.bodyRatio >= 0.55
-            val bullishDisplacement = displacement && impulse.bullish &&
-                impulse.closeLocation >= 0.68 &&
-                impulse.close > structure.maxOf { it.high }
-            val bearishDisplacement = displacement && impulse.bearish &&
-                impulse.closeLocation <= 0.32 &&
-                impulse.close < structure.minOf { it.low }
+            val strongDisplacement = impulse.range >= medianRange * 1.35 &&
+                impulse.bodyRatio >= 0.62 &&
+                impulse.body >= medianRange * 0.75
+            val brokenHigh = confirmedPivotBefore(middle, high = true)
+            val brokenLow = confirmedPivotBefore(middle, high = false)
+            val bullishDisplacement = strongDisplacement && impulse.bullish &&
+                impulse.closeLocation >= 0.75 && brokenHigh != null &&
+                impulse.close > brokenHigh.second
+            val bearishDisplacement = strongDisplacement && impulse.bearish &&
+                impulse.closeLocation <= 0.25 && brokenLow != null &&
+                impulse.close < brokenLow.second
+            val requiredGap = maxOf(medianRange * 0.12, impulse.body * 0.08)
 
-            if (bullishDisplacement && third.low - first.high >= minGap) {
+            if (bullishDisplacement && third.low - first.high >= requiredGap) {
                 val bottom = first.high
                 val top = third.low
                 val later = candles.drop(middle + 2)
-                // Full fill is reached only when price traverses the entire gap.
                 val filled = later.any { it.low <= bottom }
                 val mitigated = later.any { it.low < top && it.high > bottom }
                 found += SmartMoneyZone(middle - 1, top, bottom, "FVG", "BULLISH",
                     when { filled -> "FILLED"; mitigated -> "MITIGATED"; else -> "OPEN" })
             }
-            if (bearishDisplacement && first.low - third.high >= minGap) {
+            if (bearishDisplacement && first.low - third.high >= requiredGap) {
                 val bottom = third.high
                 val top = first.low
                 val later = candles.drop(middle + 2)
@@ -53,50 +82,32 @@ class SmartMoneyConceptAnalyzer(
             }
         }
 
-        // An OB is valid only when a displacement candle closes through the
-        // latest already-confirmed two-sided swing pivot. The pivot has two
-        // closed bars to its right before the displacement candle is evaluated.
+        // OB: the last opposite candle is selected only after a strong
+        // displacement candle closes beyond a confirmed swing (BOS).
         for (i in 5 until candles.size) {
             val impulse = candles[i]
-            if (impulse.range < medianRange * 1.20 || impulse.bodyRatio < 0.55) continue
+            val strongDisplacement = impulse.range >= medianRange * 1.35 &&
+                impulse.bodyRatio >= 0.62 && impulse.body >= medianRange * 0.75
+            if (!strongDisplacement) continue
 
-            val priorEndExclusive = i - 2
-            val confirmedHighs = (2 until priorEndExclusive).mapNotNull { pivotIndex ->
-                val pivot = candles[pivotIndex]
-                val left = (pivotIndex - 2 until pivotIndex).map { candles[it].high }
-                val right = (pivotIndex + 1..pivotIndex + 2).map { candles[it].high }
-                val prominence = pivot.high - maxOf(left.maxOrNull() ?: pivot.high, right.maxOrNull() ?: pivot.high)
-                if (left.all { it <= pivot.high } && right.all { it < pivot.high } &&
-                    prominence >= medianRange * 0.18
-                ) pivotIndex to pivot.high else null
-            }
-            val confirmedLows = (2 until priorEndExclusive).mapNotNull { pivotIndex ->
-                val pivot = candles[pivotIndex]
-                val left = (pivotIndex - 2 until pivotIndex).map { candles[it].low }
-                val right = (pivotIndex + 1..pivotIndex + 2).map { candles[it].low }
-                val prominence = minOf(left.minOrNull() ?: pivot.low, right.minOrNull() ?: pivot.low) - pivot.low
-                if (left.all { it >= pivot.low } && right.all { it > pivot.low } &&
-                    prominence >= medianRange * 0.18
-                ) pivotIndex to pivot.low else null
-            }
-            val brokenSwingHigh = confirmedHighs.lastOrNull()
-            val brokenSwingLow = confirmedLows.lastOrNull()
-            val bullishBreak = impulse.bullish && impulse.closeLocation >= 0.72 &&
-                brokenSwingHigh != null && impulse.close > brokenSwingHigh.second
-            val bearishBreak = impulse.bearish && impulse.closeLocation <= 0.28 &&
-                brokenSwingLow != null && impulse.close < brokenSwingLow.second
+            val brokenHigh = confirmedPivotBefore(i, high = true)
+            val brokenLow = confirmedPivotBefore(i, high = false)
+            val bullishBreak = impulse.bullish && impulse.closeLocation >= 0.75 &&
+                brokenHigh != null && impulse.close > brokenHigh.second
+            val bearishBreak = impulse.bearish && impulse.closeLocation <= 0.25 &&
+                brokenLow != null && impulse.close < brokenLow.second
             if (!bullishBreak && !bearishBreak) continue
 
-            val obIndex = (i - 1 downTo maxOf(0, i - 5)).firstOrNull { index ->
+            val obIndex = (i - 1 downTo maxOf(0, i - 4)).firstOrNull { index ->
                 if (bullishBreak) candles[index].bearish else candles[index].bullish
             } ?: continue
             val ob = candles[obIndex]
-            val top = maxOf(ob.open, ob.close)
-            val bottom = minOf(ob.open, ob.close)
+            // Use the complete source candle range (proximal and distal wick),
+            // not just its body, as the order-block price zone.
+            val top = ob.high
+            val bottom = ob.low
             if (top <= bottom) continue
             val later = candles.drop(i + 1)
-            // Wick tests/mitigation do not invalidate an OB. Only a candle
-            // closing beyond the complete source-candle wick invalidates it.
             val invalidated = if (bullishBreak) later.any { it.close < ob.low }
                 else later.any { it.close > ob.high }
             val mitigated = later.any { it.low <= top && it.high >= bottom }
@@ -106,7 +117,7 @@ class SmartMoneyConceptAnalyzer(
         }
 
         return found
-            .filter { it.topPrice.isFinite() && it.bottomPrice.isFinite() && it.topPrice > it.bottomPrice }
+            .filter { it.topPrice.isFinite() && it.bottomPrice.isFinite() && it.topPrice > it.bottomPrice && it.status != "FILLED" && it.status != "INVALID" }
             .distinctBy { "${it.kind}:${it.direction}:${it.startIndex}:${it.topPrice}" }
             .sortedByDescending { it.startIndex }
             .groupBy { it.kind }
