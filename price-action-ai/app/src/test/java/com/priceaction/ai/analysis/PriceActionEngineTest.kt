@@ -49,7 +49,7 @@ class PriceActionEngineTest {
         val latestClosed = Candle(1.1032, 1.1040, 1.1030, 1.1038)
         val s = engine.analyze(latestClosed, history)
         assertEquals(Direction.WAIT, s.direction)
-        assertTrue(s.reasons.any { it.contains("minimum 4/6") })
+        assertTrue(s.reasons.any { it.contains("no completed directional candle pattern") })
     }
 
     @Test fun sustainedBearishSequenceWithoutStructureAndLevelMustWait() {
@@ -62,7 +62,7 @@ class PriceActionEngineTest {
         val latestClosed = Candle(1.1008, 1.1010, 1.1000, 1.1002)
         val s = engine.analyze(latestClosed, history)
         assertEquals(Direction.WAIT, s.direction)
-        assertTrue(s.reasons.any { it.contains("minimum 4/6") })
+        assertTrue(s.reasons.any { it.contains("no completed directional candle pattern") })
     }
 
 
@@ -112,12 +112,13 @@ class PriceActionEngineTest {
         assertTrue(levels.supportPrice!=null);assertTrue(levels.supportTouches>=3);assertTrue(levels.supportStrength>=55);assertTrue(levels.supportRejection)
         assertTrue(levels.supportNear)
     }
-    @Test fun bearishEngulfingAloneDoesNotBypassStrictConfluence() {
+    @Test fun bearishEngulfingTriggersWithExplicitReason() {
         val history=listOf(Candle(1.1020,1.1030,1.1010,1.1012),Candle(1.1012,1.1020,1.1008,1.1018),Candle(1.1018,1.1024,1.1014,1.1022))
         val engulfing=Candle(1.1022,1.1023,1.1000,1.1002)
         val signal=engine.analyze(engulfing,history)
-        assertEquals(Direction.WAIT,signal.direction)
-        assertTrue(signal.reasons.any{it.contains("SELL setup completed on this closed candle")})
+        assertEquals(Direction.PUT,signal.direction)
+        assertTrue(signal.reasons.any{it.contains("SIGNAL BASIS: BEARISH CANDLESTICK PATTERN")})
+        assertTrue(signal.reasons.any{it.contains("BEARISH ENGULFING")})
     }
 
     @Test fun repeatedSwingHighsProduceStrongResistance() {
@@ -132,7 +133,7 @@ class PriceActionEngineTest {
         assertTrue(levels.resistanceNear)
     }
 
-    @Test fun hammerAloneDoesNotBypassStrictConfluence() {
+    @Test fun hammerTriggersWithExplicitReason() {
         val history=listOf(
             Candle(1.1030,1.1032,1.1020,1.1022),
             Candle(1.1022,1.1024,1.1010,1.1012),
@@ -141,8 +142,27 @@ class PriceActionEngineTest {
         )
         val confirmation=Candle(1.1006,1.1008,1.0989,1.1007)
         val signal=engine.analyze(confirmation,history)
-        assertEquals(Direction.WAIT, signal.direction)
-        assertTrue(signal.reasons.any{it.contains("BUY setup completed on this closed candle")})
+        assertEquals(Direction.CALL, signal.direction)
+        assertTrue(signal.reasons.any{it.contains("SIGNAL BASIS: BULLISH CANDLESTICK PATTERN")})
+        assertTrue(signal.reasons.any{it.contains("HAMMER")})
+    }
+
+
+    @Test fun bullishOrderBlockRetestTriggersCallWithExplicitReason() {
+        val history = listOf(
+            Candle(1.1000, 1.1010, 1.0995, 1.1005),
+            Candle(1.1005, 1.1012, 1.1000, 1.1008),
+            Candle(1.1008, 1.1030, 1.1004, 1.1010),
+            Candle(1.1010, 1.1014, 1.1005, 1.1008),
+            Candle(1.1008, 1.1010, 1.0998, 1.1000),
+            Candle(1.1000, 1.1008, 1.0999, 1.1005),
+            Candle(1.1005, 1.1040, 1.1004, 1.1038),
+            Candle(1.1038, 1.1042, 1.1034, 1.1040)
+        )
+        val retest = Candle(1.1002, 1.1016, 1.0999, 1.1015)
+        val signal = engine.analyze(retest, history)
+        assertEquals(Direction.CALL, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("SIGNAL BASIS: BULLISH ORDER BLOCK RETEST") })
     }
 
     @Test fun missingOcrPriceLabelsHardBlocksSignals() {
