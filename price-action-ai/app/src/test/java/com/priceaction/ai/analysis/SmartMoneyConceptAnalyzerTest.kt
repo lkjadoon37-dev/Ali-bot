@@ -9,7 +9,7 @@ class SmartMoneyConceptAnalyzerTest {
         val candles = listOf(
             Candle(1.0000, 1.0010, 0.9998, 1.0005),
             Candle(1.0005, 1.0011, 1.0002, 1.0008),
-            Candle(1.0008, 1.0012, 1.0004, 1.0009),
+            Candle(1.0008, 1.0015, 1.0004, 1.0009),
             Candle(1.0009, 1.0011, 1.0003, 1.0006),
             Candle(1.0006, 1.0010, 1.0002, 1.0007),
             Candle(1.0007, 1.0012, 1.0005, 1.0010),
@@ -59,7 +59,7 @@ class SmartMoneyConceptAnalyzerTest {
             Candle(1.0006, 1.0010, 1.0002, 1.0007),
             Candle(1.0007, 1.0012, 1.0005, 1.0010),
             Candle(1.0010, 1.0040, 1.0009, 1.0039),
-            Candle(1.0040, 1.0045, 1.00389, 1.0042)
+            Candle(1.0040, 1.0045, 1.00115, 1.0042)
         )
         val zones = SmartMoneyConceptAnalyzer().analyze(candles)
         assertTrue(zones.none { it.kind == "FVG" && it.direction == "BULLISH" })
