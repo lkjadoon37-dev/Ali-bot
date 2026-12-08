@@ -102,7 +102,6 @@ class MainActivity:ComponentActivity(){
      "\nLEVEL WARNING: " + p.getString("levelWarning", "Waiting for level scan") +
      "\nConfidence is a rule-strength score, NOT a measured win probability." +
      "\nRound-number event: " + p.getString("roundNumberEvent", "NOT CALIBRATED") +
-     "\nSIGNAL BASIS: " + p.getString("signalBasis", "No signal basis yet") +
      "\nReasons: " + p.getString("reasons", "Waiting for minute boundary")
    }
    handler.postDelayed(this, 500L)

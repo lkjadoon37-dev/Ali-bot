@@ -31,14 +31,16 @@ class CandlestickPatternRecognitionTest {
         val previous = Candle(10.8, 10.9, 10.0, 10.1)
         val signal = engine.analyze(Candle(10.0, 11.0, 9.95, 10.95), listOf(previous))
         assertTrue(signal.reasons.any { it.startsWith("BULLISH ENGULFING:") })
-        assertEquals(Direction.WAIT, signal.direction)
+        assertEquals(Direction.CALL, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("SIGNAL BASIS: BULLISH CANDLESTICK PATTERN") })
     }
 
     @Test fun bearishEngulfingSignalsOnItsCompletionCandle() {
         val previous = Candle(10.1, 10.9, 10.0, 10.8)
         val signal = engine.analyze(Candle(10.95, 11.0, 9.95, 10.0), listOf(previous))
         assertTrue(signal.reasons.any { it.startsWith("BEARISH ENGULFING:") })
-        assertEquals(Direction.WAIT, signal.direction)
+        assertEquals(Direction.PUT, signal.direction)
+        assertTrue(signal.reasons.any { it.contains("SIGNAL BASIS: BEARISH CANDLESTICK PATTERN") })
     }
 
     @Test fun insideBarDoesNotForceDirection() {

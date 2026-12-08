@@ -435,12 +435,9 @@ class ScreenCaptureService : Service() {
                                         .putString("levelWarning", if (realPriceCalibration) signal.levelWarning else zones.warning + " • CHART-RELATIVE OVERLAY")
                                         .putLong("lastSignalMinute", signalMinute)
                                         .apply()
-                                    val signalBasis = signal.reasons.firstOrNull { it.startsWith("SIGNAL BASIS:") }
-                                        ?: signal.reasons.firstOrNull().orEmpty()
-                                    calibrationPrefs.edit().putString("signalBasis", signalBasis).apply()
                                     updateHud(
                                         "FINAL SIGNAL • " + (if (signal.direction.name == "WAIT") "NO TRADE" else signal.direction.name) +
-                                            " • ${signal.confidence}%\nREASON: " + signalBasis
+                                            " • ${signal.confidence}% • ${closedCount} CLOSED"
                                     )
                                     // The next signal is queued only by the next M1 close.
                                 } else {
@@ -569,9 +566,7 @@ class ScreenCaptureService : Service() {
                 setTextColor(Color.WHITE)
                 textSize = 12f
                 gravity = Gravity.CENTER
-                maxLines = 2
-                setPadding(12, 8, 12, 8)
-                textSize = 11f
+                setPadding(12, 6, 12, 6)
                 text = "PRICE ACTION AI • SCANNER ON"
                 background = GradientDrawable().apply {
                     setColor(0xDD17212B.toInt())
