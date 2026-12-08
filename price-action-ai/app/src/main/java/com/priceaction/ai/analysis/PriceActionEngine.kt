@@ -210,13 +210,44 @@ class PriceActionEngine(
         val bearishStructureAlignment = swingStructure.summary.contains("LH / LL")
         val bullishCloseMomentum = current.bullish && current.closeLocation >= 0.60 && !momentumConflict
         val bearishCloseMomentum = current.bearish && current.closeLocation <= 0.40 && !momentumConflict
-        val bullishConfirmed = bullishVotes >= 4 && bullishStructureAlignment &&
-            bullishLevelConfirmation && bullishCloseMomentum && bull - bear >= 24.0
-        val bearishConfirmed = bearishVotes >= 4 && bearishStructureAlignment &&
-            bearishLevelConfirmation && bearishCloseMomentum && bear - bull >= 24.0
-        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/6, SELL " + bearishVotes + "/6 factors (minimum 4/6)"
-        if (!bullishStructureAlignment && !bearishStructureAlignment) reasons += "NO_TRADE: swing structure is not directionally confirmed"
-        if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: requires at least 4/6 confirmations plus aligned swing structure, valid level and candle-close momentum"
+        // A completed, high-quality candle pattern is an independent entry basis.
+        // It is evaluated only on the closed candle and never overrides hard safety guards.
+        val bullishPatternTrigger = hasBullishCompletedPattern && bullishCloseMomentum &&
+            patterns.filter { it.side > 0 }.maxOfOrNull { it.weight }?.let { it >= 20.0 } == true
+        val bearishPatternTrigger = hasBearishCompletedPattern && bearishCloseMomentum &&
+            patterns.filter { it.side < 0 }.maxOfOrNull { it.weight }?.let { it >= 20.0 } == true
+        fun currentTouches(zone: SmartMoneyZone): Boolean =
+            current.high >= zone.bottomPrice && current.low <= zone.topPrice
+        val bullishObRetest = smartMoneyZones.any { it.kind == "OB" && it.direction == "BULLISH" &&
+            it.status in setOf("FRESH", "MITIGATED") && currentTouches(it) &&
+            current.bullish && current.close > (it.topPrice + it.bottomPrice) / 2.0 && current.bodyRatio >= 0.35 }
+        val bearishObRetest = smartMoneyZones.any { it.kind == "OB" && it.direction == "BEARISH" &&
+            it.status in setOf("FRESH", "MITIGATED") && currentTouches(it) &&
+            current.bearish && current.close < (it.topPrice + it.bottomPrice) / 2.0 && current.bodyRatio >= 0.35 }
+        val bullishFvgRetest = smartMoneyZones.any { it.kind == "FVG" && it.direction == "BULLISH" &&
+            it.status in setOf("OPEN", "MITIGATED") && currentTouches(it) &&
+            current.bullish && current.close > (it.topPrice + it.bottomPrice) / 2.0 && current.bodyRatio >= 0.35 }
+        val bearishFvgRetest = smartMoneyZones.any { it.kind == "FVG" && it.direction == "BEARISH" &&
+            it.status in setOf("OPEN", "MITIGATED") && currentTouches(it) &&
+            current.bearish && current.close < (it.topPrice + it.bottomPrice) / 2.0 && current.bodyRatio >= 0.35 }
+        val bullishZoneTrigger = bullishObRetest || bullishFvgRetest
+        val bearishZoneTrigger = bearishObRetest || bearishFvgRetest
+        if (bullishPatternTrigger) reasons += "SIGNAL BASIS: BULLISH CANDLESTICK PATTERN"
+        if (bearishPatternTrigger) reasons += "SIGNAL BASIS: BEARISH CANDLESTICK PATTERN"
+        if (bullishObRetest) reasons += "SIGNAL BASIS: BULLISH ORDER BLOCK RETEST"
+        if (bearishObRetest) reasons += "SIGNAL BASIS: BEARISH ORDER BLOCK RETEST"
+        if (bullishFvgRetest) reasons += "SIGNAL BASIS: BULLISH FVG RETEST"
+        if (bearishFvgRetest) reasons += "SIGNAL BASIS: BEARISH FVG RETEST"
+
+        val bullishConfirmed = (bullishVotes >= 4 && bullishStructureAlignment &&
+            bullishLevelConfirmation && bullishCloseMomentum && bull - bear >= 24.0) ||
+            bullishPatternTrigger || bullishZoneTrigger
+        val bearishConfirmed = (bearishVotes >= 4 && bearishStructureAlignment &&
+            bearishLevelConfirmation && bearishCloseMomentum && bear - bull >= 24.0) ||
+            bearishPatternTrigger || bearishZoneTrigger
+        reasons += "Same-candle confirmation: BUY " + bullishVotes + "/6, SELL " + bearishVotes + "/6 factors (minimum 4/6; independent pattern/zone triggers also evaluated)"
+        if (!bullishStructureAlignment && !bearishStructureAlignment) reasons += "NO_TRADE: swing structure is not directionally confirmed for the confluence route"
+        if (!bullishConfirmed && !bearishConfirmed) reasons += "WAIT: no qualified completed pattern, valid OB/FVG retest or 4/6 confluence setup"
         if (conflictingLevelSetups) reasons += "Conflicting support/resistance reactions: WAIT"
         if (opposingStructureConflict) reasons += "NO_TRADE: opposing active FVG structure has not been broken"
 
