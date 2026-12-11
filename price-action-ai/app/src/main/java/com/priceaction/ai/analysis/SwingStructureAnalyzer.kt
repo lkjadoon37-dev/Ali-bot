@@ -28,21 +28,21 @@ class SwingStructureAnalyzer(private val lookback: Int = 120, private val pivotR
             if (pivotLow && lowProminence >= minimumProminence) lows += i to c.low
         }
 
-        fun highContext(index: Int): String {
-            val p = highs.indexOfFirst { it.first == index }
+        fun highContext(index: Int, source: List<Pair<Int, Double>> = highs): String {
+            val p = source.indexOfFirst { it.first == index }
             if (p <= 0) return "FIRST CONFIRMED HIGH"
             return when {
-                highs[p].second > highs[p - 1].second -> "HH"
-                highs[p].second < highs[p - 1].second -> "LH"
+                source[p].second > source[p - 1].second -> "HH"
+                source[p].second < source[p - 1].second -> "LH"
                 else -> "EQH"
             }
         }
-        fun lowContext(index: Int): String {
-            val p = lows.indexOfFirst { it.first == index }
+        fun lowContext(index: Int, source: List<Pair<Int, Double>> = lows): String {
+            val p = source.indexOfFirst { it.first == index }
             if (p <= 0) return "FIRST CONFIRMED LOW"
             return when {
-                lows[p].second > lows[p - 1].second -> "HL"
-                lows[p].second < lows[p - 1].second -> "LL"
+                source[p].second > source[p - 1].second -> "HL"
+                source[p].second < source[p - 1].second -> "LL"
                 else -> "EQL"
             }
         }
@@ -65,32 +65,32 @@ class SwingStructureAnalyzer(private val lookback: Int = 120, private val pivotR
         val highest = activeHighs.maxByOrNull { it.second }
         val lowest = activeLows.minByOrNull { it.second }
         val regularHighs = activeHighs.filterNot { it.first == highest?.first }.map {
-            SwingMark(it.first, it.second, "SH", highContext(it.first), "BEARISH", "Confirmed active swing high")
+            SwingMark(it.first, it.second, "SH", highContext(it.first, activeHighs), "BEARISH", "Confirmed active swing high")
         }
         val regularLows = activeLows.filterNot { it.first == lowest?.first }.map {
-            SwingMark(it.first, it.second, "SL", lowContext(it.first), "BULLISH", "Confirmed active swing low")
+            SwingMark(it.first, it.second, "SL", lowContext(it.first, activeLows), "BULLISH", "Confirmed active swing low")
         }
         val extremeHigh = highest?.let {
-            SwingMark(it.first, it.second, "ESH", highContext(it.first), "BEARISH", "Highest unbroken confirmed swing high")
+            SwingMark(it.first, it.second, "ESH", highContext(it.first, activeHighs), "BEARISH", "Highest unbroken confirmed swing high")
         }
         val extremeLow = lowest?.let {
-            SwingMark(it.first, it.second, "ESL", lowContext(it.first), "BULLISH", "Lowest unbroken confirmed swing low")
+            SwingMark(it.first, it.second, "ESL", lowContext(it.first, activeLows), "BULLISH", "Lowest unbroken confirmed swing low")
         }
         val summary = when {
-            highs.size >= 2 && lows.size >= 2 -> {
+            activeHighs.size >= 2 && activeLows.size >= 2 -> {
                 val ht = when {
-                    highs.last().second > highs[highs.lastIndex - 1].second -> "HH"
-                    highs.last().second < highs[highs.lastIndex - 1].second -> "LH"
+                    activeHighs.last().second > activeHighs[activeHighs.lastIndex - 1].second -> "HH"
+                    activeHighs.last().second < activeHighs[activeHighs.lastIndex - 1].second -> "LH"
                     else -> "EQH"
                 }
                 val lt = when {
-                    lows.last().second > lows[lows.lastIndex - 1].second -> "HL"
-                    lows.last().second < lows[lows.lastIndex - 1].second -> "LL"
+                    activeLows.last().second > activeLows[activeLows.lastIndex - 1].second -> "HL"
+                    activeLows.last().second < activeLows[activeLows.lastIndex - 1].second -> "LL"
                     else -> "EQL"
                 }
-                "Recent structure: $ht / $lt"
+                "Recent active structure: $ht / $lt"
             }
-            else -> "Confirmed pivots: ${highs.size} swing highs, ${lows.size} swing lows"
+            else -> "Active confirmed pivots: ${activeHighs.size} swing highs, ${activeLows.size} swing lows"
         }
         return SwingStructureSnapshot(regularHighs, regularLows, extremeHigh, extremeLow, candles.size, summary)
     }
