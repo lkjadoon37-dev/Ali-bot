@@ -180,13 +180,25 @@ class PriceLevelAnalyzer(
                     return@mapNotNull null
                 }
 
-                val lastTwo = candles.takeLast(2)
+                // A confirmed break is permanent for this detected zone.
+                // Check every pair of CLOSED candles after its first confirmed
+                // reaction, not only the latest two: a later price recovery must
+                // never reactivate an already-broken support/resistance level.
+                val firstReactionIndex = unique.minOf { it.index }
+                fun hasTwoConsecutiveClosesBeyond(boundary: Double, below: Boolean): Boolean {
+                    for (index in firstReactionIndex + 1 until candles.lastIndex) {
+                        val firstClose = candles[index].close
+                        val secondClose = candles[index + 1].close
+                        val firstBeyond = if (below) firstClose < boundary else firstClose > boundary
+                        val secondBeyond = if (below) secondClose < boundary else secondClose > boundary
+                        if (firstBeyond && secondBeyond) return true
+                    }
+                    return false
+                }
                 val brokeDown = originalRole == LevelRole.SUPPORT &&
-                    lastTwo.size == 2 &&
-                    lastTwo.all { it.close < lower - tolerance * 0.15 }
+                    hasTwoConsecutiveClosesBeyond(lower - tolerance * 0.15, below = true)
                 val brokeUp = originalRole == LevelRole.RESISTANCE &&
-                    lastTwo.size == 2 &&
-                    lastTwo.all { it.close > upper + tolerance * 0.15 }
+                    hasTwoConsecutiveClosesBeyond(upper + tolerance * 0.15, below = false)
 
                 // A confirmed break removes the old level; do not relabel it
                 // as the opposite side on this same chart snapshot.
