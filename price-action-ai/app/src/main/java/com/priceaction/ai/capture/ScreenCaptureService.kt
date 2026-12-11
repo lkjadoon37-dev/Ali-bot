@@ -630,7 +630,10 @@ class ScreenCaptureService : Service() {
 
         if (pendingDirectionName == Direction.CALL.name || pendingDirectionName == Direction.PUT.name) {
             if (pendingEntryMinute == signalMinute) {
-                val entryPrice = prefs.getString("pendingEntryPrice", null)?.toDoubleOrNull()
+                // Resolve against the OPEN and CLOSE of the same fully closed M1 candle.
+                // The previously saved value came from the still-forming candle and its
+                // pixel-derived open can shift as the body grows or changes colour.
+                val entryPrice = closedCandle.open.takeIf { it.isFinite() && it > 0.0 }
                 val pendingDirection = Direction.valueOf(pendingDirectionName)
                 val entryWasCalibrated = prefs.getBoolean("pendingPriceCalibrated", false)
                 val outcome = if (pricesCalibrated && entryWasCalibrated) {
