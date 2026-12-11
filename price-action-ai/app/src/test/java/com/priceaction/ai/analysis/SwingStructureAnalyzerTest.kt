@@ -30,4 +30,43 @@ class SwingStructureAnalyzerTest {
         assertTrue(result.regularSwingHighs.isEmpty())
         assertTrue(result.regularSwingLows.isEmpty())
     }
+
+
+    @Test fun brokenSwingHighIsNotDrawnAgainAfterPriceRecovers() {
+        val candles = listOf(
+            Candle(1.000, 1.010, 0.990, 1.000), Candle(1.000, 1.020, 0.995, 1.010),
+            Candle(1.010, 1.050, 1.000, 1.020), Candle(1.020, 1.030, 0.995, 1.010),
+            Candle(1.010, 1.025, 0.990, 1.000), Candle(1.000, 1.060, 0.999, 1.055),
+            Candle(1.055, 1.070, 1.050, 1.065), Candle(1.065, 1.068, 1.040, 1.045),
+            Candle(1.045, 1.060, 1.035, 1.055)
+        )
+        val result = SwingStructureAnalyzer().analyze(candles)
+        val marks = result.regularSwingHighs + listOfNotNull(result.extremeSwingHigh)
+        assertTrue(marks.none { kotlin.math.abs(it.price - 1.050) < 1e-9 })
+    }
+
+    @Test fun wickThroughSwingHighDoesNotInvalidateWithoutTwoCloses() {
+        val candles = listOf(
+            Candle(1.000, 1.010, 0.990, 1.000), Candle(1.000, 1.020, 0.995, 1.010),
+            Candle(1.010, 1.050, 1.000, 1.020), Candle(1.020, 1.030, 0.995, 1.010),
+            Candle(1.010, 1.025, 0.990, 1.000), Candle(1.000, 1.060, 0.999, 1.030),
+            Candle(1.030, 1.040, 1.010, 1.020), Candle(1.020, 1.035, 1.005, 1.025)
+        )
+        val result = SwingStructureAnalyzer().analyze(candles)
+        val marks = result.regularSwingHighs + listOfNotNull(result.extremeSwingHigh)
+        assertTrue(marks.any { kotlin.math.abs(it.price - 1.050) < 1e-9 })
+    }
+
+    @Test fun brokenSwingLowIsNotDrawnAgainAfterPriceRecovers() {
+        val candles = listOf(
+            Candle(1.040, 1.050, 1.030, 1.040), Candle(1.040, 1.045, 1.020, 1.030),
+            Candle(1.030, 1.040, 0.950, 1.020), Candle(1.020, 1.035, 0.980, 1.010),
+            Candle(1.010, 1.030, 0.990, 1.020), Candle(1.020, 1.025, 0.940, 0.945),
+            Candle(0.945, 0.950, 0.930, 0.935), Candle(0.935, 0.980, 0.925, 0.975),
+            Candle(0.975, 1.000, 0.960, 0.990)
+        )
+        val result = SwingStructureAnalyzer().analyze(candles)
+        val marks = result.regularSwingLows + listOfNotNull(result.extremeSwingLow)
+        assertTrue(marks.none { kotlin.math.abs(it.price - 0.950) < 1e-9 })
+    }
 }
