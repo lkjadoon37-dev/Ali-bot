@@ -47,19 +47,34 @@ class SwingStructureAnalyzer(private val lookback: Int = 120, private val pivotR
             }
         }
 
-        val highest = highs.maxByOrNull { it.second }
-        val lowest = lows.minByOrNull { it.second }
-        val regularHighs = highs.filterNot { it.first == highest?.first }.map {
-            SwingMark(it.first, it.second, "SH", highContext(it.first), "BEARISH", "Confirmed local swing high")
+        // A pivot line remains active only until two consecutive CLOSED
+        // candles close beyond its price. Wick-only probes do not invalidate it.
+        // Evaluate the complete post-pivot history so a later recovery cannot
+        // bring a previously broken swing line back onto the chart.
+        fun isBroken(pivot: Pair<Int, Double>, isHigh: Boolean): Boolean {
+            for (index in pivot.first + 1 until candles.lastIndex) {
+                val first = candles[index].close
+                val second = candles[index + 1].close
+                if (isHigh && first > pivot.second && second > pivot.second) return true
+                if (!isHigh && first < pivot.second && second < pivot.second) return true
+            }
+            return false
         }
-        val regularLows = lows.filterNot { it.first == lowest?.first }.map {
-            SwingMark(it.first, it.second, "SL", lowContext(it.first), "BULLISH", "Confirmed local swing low")
+        val activeHighs = highs.filterNot { isBroken(it, isHigh = true) }
+        val activeLows = lows.filterNot { isBroken(it, isHigh = false) }
+        val highest = activeHighs.maxByOrNull { it.second }
+        val lowest = activeLows.minByOrNull { it.second }
+        val regularHighs = activeHighs.filterNot { it.first == highest?.first }.map {
+            SwingMark(it.first, it.second, "SH", highContext(it.first), "BEARISH", "Confirmed active swing high")
+        }
+        val regularLows = activeLows.filterNot { it.first == lowest?.first }.map {
+            SwingMark(it.first, it.second, "SL", lowContext(it.first), "BULLISH", "Confirmed active swing low")
         }
         val extremeHigh = highest?.let {
-            SwingMark(it.first, it.second, "ESH", highContext(it.first), "BEARISH", "Highest confirmed swing high in analyzed closed candles")
+            SwingMark(it.first, it.second, "ESH", highContext(it.first), "BEARISH", "Highest unbroken confirmed swing high")
         }
         val extremeLow = lowest?.let {
-            SwingMark(it.first, it.second, "ESL", lowContext(it.first), "BULLISH", "Lowest confirmed swing low in analyzed closed candles")
+            SwingMark(it.first, it.second, "ESL", lowContext(it.first), "BULLISH", "Lowest unbroken confirmed swing low")
         }
         val summary = when {
             highs.size >= 2 && lows.size >= 2 -> {
