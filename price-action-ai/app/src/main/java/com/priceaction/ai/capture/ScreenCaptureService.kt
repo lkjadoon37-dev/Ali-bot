@@ -712,7 +712,6 @@ class ScreenCaptureService : Service() {
             prefs.edit()
                 .putString("pendingAuditReasons", newSignal.reasons.joinToString(" • "))
                 .putString("pendingDirection", newSignal.direction.name)
-                .putString("pendingEntryPrice", nextOpenCandle.open.toString())
                 .putLong("pendingEntryMinute", signalMinute + 1L)
                 .putLong("pendingSignalMinute", signalMinute)
                 .putInt("pendingConfidence", newSignal.confidence)
